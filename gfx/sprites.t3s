@@ -1,0 +1,5 @@
+--atlas -f rgba5551 -z auto
+map.png
+title.png
+cab_front.png
+cab_side.png

@@ -1,0 +1,312 @@
+#include "scene.h"
+#include <math.h>
+#include <string.h>
+typedef struct { float x, y, z; } V3;
+static Vert *O; static int N, MAXN; static V3 E; static uint32_t FOG; static float FAR_ = 420; static const Drive *D;
+
+static uint32_t hsh(uint32_t a) { a ^= a >> 16; a *= 0x7feb352d; a ^= a >> 15; a *= 0x846ca68b; return a ^ (a >> 16); }
+static float hf(uint32_t a) { return (hsh(a) & 0xffff) / 65535.0f; }
+static uint32_t shade(uint32_t c, float k) {
+    int r = ((c >> 16) & 255) * k, g = ((c >> 8) & 255) * k, b = (c & 255) * k;
+    if (r > 255) r = 255;
+    if (g > 255) g = 255;
+    if (b > 255) b = 255;
+    return r << 16 | g << 8 | b;
+}
+static uint32_t mix(uint32_t a, uint32_t b, float t) {
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    int r = 0; for (int s = 0; s < 24; s += 8) { int x = (a >> s) & 255, y = (b >> s) & 255; r |= (int)(x + (y - x) * t) << s; } return r;
+}
+static inline void put(V3 p, uint32_t c, int a) { O[N++] = (Vert){p.x - E.x, p.y - E.y, p.z - E.z, c >> 16, c >> 8, c, a}; }
+static void quadA(V3 a, V3 b, V3 c, V3 d, uint32_t col, int al, bool fog) {
+    if (N + 6 > MAXN) return;
+    if (fog) { float x = a.x - E.x, z = a.z - E.z, q = sqrtf(x * x + z * z) / FAR_; col = mix(col, FOG, q * q * 1.05f); }
+    put(a, col, al); put(b, col, al); put(c, col, al); put(a, col, al); put(c, col, al); put(d, col, al);
+}
+static void quad(V3 a, V3 b, V3 c, V3 d, uint32_t col) { quadA(a, b, c, d, col, 255, true); }
+static void tri(V3 a, V3 b, V3 c, uint32_t col) {
+    if (N + 3 > MAXN) return;
+    float x = a.x - E.x, z = a.z - E.z, q = sqrtf(x * x + z * z) / FAR_; col = mix(col, FOG, q * q * 1.05f);
+    put(a, col, 255); put(b, col, 255); put(c, col, 255);
+}
+// A frame that sits on the track: s along, lat to the right, h up.
+typedef struct { V3 o; float fx, fz; } Fr;
+static Fr frame(float s) { Samp p = drive_at(D, s); return (Fr){{p.x, p.y, p.z}, sinf(p.h), cosf(p.h)}; }
+static V3 at(const Fr *f, float along, float lat, float h) {
+    return (V3){f->o.x + f->fx * along + f->fz * lat, f->o.y + h, f->o.z + f->fz * along - f->fx * lat};
+}
+// Box in a track frame. Faces get fixed shades so everything reads without lighting.
+static void box(const Fr *f, float s0, float s1, float l0, float l1, float h0, float h1, uint32_t c) {
+    V3 a = at(f, s0, l0, h0), b = at(f, s0, l1, h0), e = at(f, s1, l0, h0), g = at(f, s1, l1, h0);
+    V3 A = a, B = b, X = e, G = g; float dh = h1 - h0; A.y += dh; B.y += dh; X.y += dh; G.y += dh;
+    quad(a, b, B, A, shade(c, 0.82f)); quad(e, g, G, X, shade(c, 0.82f));
+    quad(a, e, X, A, shade(c, 0.68f)); quad(b, g, G, B, shade(c, 0.92f)); quad(A, B, G, X, shade(c, 1.08f));
+}
+static void disc(const Fr *f, float s, float lat, float h, float r, uint32_t c) {
+    V3 m = at(f, s, lat, h);
+    for (int i = 0; i < 10; i++) {
+        float a = i * 0.6283f, b = a + 0.6283f;
+        tri(m, at(f, s, lat + cosf(a) * r, h + sinf(a) * r), at(f, s, lat + cosf(b) * r, h + sinf(b) * r), c);
+    }
+}
+static void digit(const Fr *f, float s, float lat, float h, int n, float w, uint32_t c) {
+    static const uint8_t seg[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
+    float t = w * 0.26f, k = w; int m = seg[n];
+    #define R(x0, x1, y0, y1) quad(at(f, s, lat + (x0), h + (y0)), at(f, s, lat + (x1), h + (y0)), at(f, s, lat + (x1), h + (y1)), at(f, s, lat + (x0), h + (y1)), c)
+    if (m & 1) R(0, w, 2 * k - t, 2 * k);
+    if (m & 2) R(w - t, w, k, 2 * k);
+    if (m & 4) R(w - t, w, 0, k);
+    if (m & 8) R(0, w, 0, t);
+    if (m & 16) R(0, t, 0, k);
+    if (m & 32) R(0, t, k, 2 * k);
+    if (m & 64) R(0, w, k - t / 2, k + t / 2);
+}
+typedef struct { uint32_t grass, grass2, far_, leaf, leaf2, sky, haze, ballast; } Pal;
+static const Pal PALS[4] = {
+    {0x7DB04A, 0x6CA044, 0x8FB36A, 0x3E7D43, 0x5A9A3C, 0x6FC3EA, 0xCDEBF2, 0x9C9287},
+    {0x9C9A4A, 0x8A8A48, 0xB08A6A, 0x5C6B3A, 0xB0672E, 0xF08A5B, 0xFBD3A0, 0x9A8478},
+    {0x5F8F55, 0x54824F, 0x7C9A86, 0x35634A, 0x47784A, 0x8FA6B5, 0xBCC9CE, 0x7F7D7C},
+    {0xEAF1F5, 0xDCE7EF, 0xD5E0EA, 0x4B7466, 0xE6EFF4, 0xB3C6D8, 0xE4ECF2, 0xC9CED4},
+};
+uint32_t scene_sky(int w) { return PALS[w & 3].haze; }
+
+static int SEA; 
+static float ground(float s, float lat) {
+    float a = fabsf(lat);
+    if (a < 4) return -0.25f;
+    if (SEA && lat * SEA > 24) return -5.0f;
+    float k = (a - 4) / 34; if (k > 1) k = 1;
+    if (D->shunt && a < 22) k = 0;
+    float n = sinf(s * 0.021f + lat * 0.03f) + sinf(s * 0.0083f - lat * 0.05f + 2) + sinf(s * 0.05f + lat) * 0.25f;
+    return -0.5f + k * n * 3.6f + (a > 60 && !(SEA && lat * SEA > 0) ? (a - 60) * 0.12f : 0);
+}
+static void tree(const Fr *f, float lat, float h, float sz, uint32_t c, bool pine) {
+    box(f, -0.2f * sz, 0.2f * sz, lat - 0.2f * sz, lat + 0.2f * sz, h, h + 1.4f * sz, 0x6B4A32);
+    int layers = pine ? 3 : 2;
+    for (int L = 0; L < layers; L++) {
+        float y0 = h + (pine ? 1.0f + L * 1.3f : 1.1f + L * 1.5f) * sz, y1 = y0 + (pine ? 2.3f : L ? 1.1f : 1.9f) * sz;
+        float r = (pine ? 1.7f - L * 0.45f : L ? 1.7f : 1.25f) * sz, r2 = pine ? 0 : (L ? 0.5f : 1.7f) * sz;
+        for (int i = 0; i < 5; i++) {
+            float a = i * 1.2566f, b = a + 1.2566f; uint32_t k = shade(c, 0.78f + 0.09f * ((i * 2) % 5) + L * 0.05f);
+            V3 p = at(f, cosf(a) * r, lat + sinf(a) * r, y0), q = at(f, cosf(b) * r, lat + sinf(b) * r, y0);
+            if (pine) tri(p, q, at(f, 0, lat, y1), k);
+            else quad(p, q, at(f, cosf(b) * r2, lat + sinf(b) * r2, y1), at(f, cosf(a) * r2, lat + sinf(a) * r2, y1), k);
+        }
+        if (!pine && L) for (int i = 0; i < 5; i++) { float a = i * 1.2566f, b = a + 1.2566f; tri(at(f, cosf(a) * r2, lat + sinf(a) * r2, y1), at(f, cosf(b) * r2, lat + sinf(b) * r2, y1), at(f, 0, lat, y1 + 0.25f * sz), shade(c, 1.15f)); }
+    }
+}
+static void house(const Fr *f, float lat, float h, uint32_t wall, uint32_t roof, float w, float l, bool snow) {
+    float s0 = -l / 2, s1 = l / 2, a = lat - w / 2, b = lat + w / 2, e = h + 3.0f, top = e + 2.2f;
+    box(f, s0, s1, a, b, h - 1, e, wall);
+    if (snow) roof = 0xF4F8FA;
+    quad(at(f, s0 - .3f, a - .4f, e - .2f), at(f, s1 + .3f, a - .4f, e - .2f), at(f, s1 + .3f, lat, top), at(f, s0 - .3f, lat, top), shade(roof, 0.85f));
+    quad(at(f, s0 - .3f, b + .4f, e - .2f), at(f, s1 + .3f, b + .4f, e - .2f), at(f, s1 + .3f, lat, top), at(f, s0 - .3f, lat, top), roof);
+    tri(at(f, s0, a, e), at(f, s0, b, e), at(f, s0, lat, top), shade(wall, 0.85f));
+    tri(at(f, s1, a, e), at(f, s1, b, e), at(f, s1, lat, top), shade(wall, 0.85f));
+    box(f, s1 - 1.4f, s1 - .7f, lat - .35f, lat + .35f, top - .8f, top + .8f, 0x9A5B45);
+    float in = lat > 0 ? a - .04f : b + .04f; // windows and door face the railway
+    for (int i = 0; i < 3; i++) {
+        float x = s0 + l * (0.2f + 0.3f * i); bool door = i == 1;
+        quad(at(f, x - .45f, in, h + (door ? 0 : 1.1f)), at(f, x + .45f, in, h + (door ? 0 : 1.1f)), at(f, x + .45f, in, h + 2.2f), at(f, x - .45f, in, h + 2.2f), door ? roof : D->q.weather == W_CLEAR ? 0x4C6E86 : 0xFFD982);
+    }
+}
+static void person(const Fr *f, float s, float lat, float h, uint32_t seed, float bob) {
+    static const uint32_t coat[6] = {0xC8483C, 0x2F7FD0, 0xF2B233, 0x7A3B78, 0x27A08A, 0xF4EBD2};
+    static const uint32_t skin[4] = {0xF0C9A4, 0xC98F62, 0x8A5A3C, 0xE0AE84};
+    h += bob;
+    box(f, s - .18f, s + .18f, lat - .22f, lat + .22f, h, h + 1.15f, coat[hsh(seed) % 6]);
+    box(f, s - .14f, s + .14f, lat - .14f, lat + .14f, h + 1.15f, h + 1.48f, skin[hsh(seed + 5) & 3]);
+    if (seed & 1) box(f, s - .2f, s + .2f, lat - .2f, lat + .2f, h + 1.48f, h + 1.6f, shade(coat[hsh(seed + 9) % 6], .7f));
+}
+static void wagon(const Fr *f, float lat, int color, bool marked, float t) {
+    static const uint32_t col[4] = {0xC8483C, 0x3A7FC4, 0xEDB52F, 0x4A9A55};
+    float L = WAGON_LEN - 0.7f; uint32_t c = col[color & 3];
+    box(f, 0.3f, L, lat - 1.15f, lat + 1.15f, 0.75f, 1.05f, 0x3A3431);
+    for (int i = 0; i < 2; i++) for (int k = -1; k <= 1; k += 2) box(f, 1.4f + i * 4.6f, 2.4f + i * 4.6f, lat + k * .75f - .08f, lat + k * .75f + .08f, 0.15f, 1.0f, 0x28231F);
+    if (color == 0) { box(f, 0.5f, L - .2f, lat - 1.2f, lat + 1.2f, 1.05f, 3.0f, c); box(f, 0.3f, L, lat - 1.0f, lat + 1.0f, 3.0f, 3.25f, 0xE8E2D6); }
+    else if (color == 1) for (int i = 0; i < 8; i++) {
+        float a = i * .7854f, b = a + .7854f, r = 1.0f; V3 p = at(f, .7f, lat + cosf(a) * r, 2 + sinf(a) * r), q = at(f, .7f, lat + cosf(b) * r, 2 + sinf(b) * r), P = at(f, L - .4f, lat + cosf(a) * r, 2 + sinf(a) * r), Q = at(f, L - .4f, lat + cosf(b) * r, 2 + sinf(b) * r);
+        quad(p, q, Q, P, shade(c, 0.8f + 0.3f * sinf(a + .4f))); tri(p, q, at(f, .7f, lat, 2), shade(c, .75f)); tri(P, Q, at(f, L - .4f, lat, 2), shade(c, .75f));
+    }
+    else if (color == 2) { box(f, 0.5f, L - .2f, lat - 1.2f, lat + 1.2f, 1.05f, 2.0f, c); box(f, .8f, L - .5f, lat - .9f, lat + .9f, 2.0f, 2.35f, 0x4A4744); }
+    else { box(f, 0.5f, L - .2f, lat - 1.2f, lat + 1.2f, 1.05f, 2.3f, c); for (int i = 0; i < 3; i++) box(f, 1 + i * 2.4f, 2.8f + i * 2.4f, lat - .8f, lat + .8f, 2.3f, 3.0f, 0xB98A55); }
+    if (marked) { float y = 4.6f + .2f * sinf(t * 4); V3 p = at(f, L / 2, lat, y - .7f); tri(p, at(f, L / 2, lat - .7f, y + .3f), at(f, L / 2, lat + .7f, y + .3f), 0xFFD23C); }
+}
+static void rails(float s0, float s1, float step, int siding, uint32_t rail) {
+    for (float s = s0; s < s1; s += step) {
+        Fr a = frame(s), b = frame(s + step); float o0 = siding < 0 ? 0 : siding_off(siding, s - YARD0), o1 = siding < 0 ? 0 : siding_off(siding, s + step - YARD0);
+        if (siding >= 0) { quad(at(&a, 0, o0 - 1.5f, -.14f), at(&a, 0, o0 + 1.5f, -.14f), at(&b, 0, o1 + 1.5f, -.14f), at(&b, 0, o1 - 1.5f, -.14f), 0x8C837A); }
+        for (int k = -1; k <= 1; k += 2) {
+            float l = k * .72f;
+            quad(at(&a, 0, o0 + l - .05f, .16f), at(&a, 0, o0 + l + .05f, .16f), at(&b, 0, o1 + l + .05f, .16f), at(&b, 0, o1 + l - .05f, .16f), rail);
+            if (s < s0 + 60) quad(at(&a, 0, o0 + l - k * .05f, 0), at(&a, 0, o0 + l - k * .05f, .16f), at(&b, 0, o1 + l - k * .05f, .16f), at(&b, 0, o1 + l - k * .05f, 0), 0x6A4B3C);
+        }
+    }
+}
+static void station(const Mark *m, const Pal *P, float t, bool terminus) {
+    Fr f = frame(m->s - 30); float side = SEA > 0 ? -1 : 1; uint32_t id = m->station; bool snow = D->q.weather == W_SNOW;
+    static const uint32_t roofs[4] = {0xB3473B, 0x2F6E78, 0x6B4A86, 0xC07A2C};
+    uint32_t roof = roofs[id & 3], cream = 0xF1E4C6;
+    float a = 1.75f * side, b = 7.5f * side, lo = a < b ? a : b, hi = a < b ? b : a;
+    for (int i = 0; i < 6; i++) box(&f, -38 + i * 17, -38 + (i + 1) * 17, lo, hi, -.4f, .9f, snow ? 0xE9EEF2 : 0xB9AE9C);
+    float e = a + side * .25f; quad(at(&f, -38, a, .92f), at(&f, 64, a, .92f), at(&f, 64, e, .92f), at(&f, -38, e, .92f), 0xF7F3E6);
+    house(&f, 11.0f * side, 1, cream, roof, 6, 16, snow);
+    // Canopy with a striped valance.
+    box(&f, -9, 9, side > 0 ? 3.6f : -8, side > 0 ? 8 : -3.6f, 4.0f, 4.15f, roof);
+    for (int i = 0; i < 9; i++) quad(at(&f, -9 + i * 2, 3.58f * side, 3.6f), at(&f, -7 + i * 2, 3.58f * side, 3.6f), at(&f, -7 + i * 2, 3.58f * side, 4.05f), at(&f, -9 + i * 2, 3.58f * side, 4.05f), i & 1 ? cream : roof);
+    for (int i = -1; i <= 1; i += 2) box(&f, i * 8 - .1f, i * 8 + .1f, 4 * side - .1f, 4 * side + .1f, .9f, 4, 0x3F5B52);
+    int crowd = m->done ? 2 : 8;
+    for (int i = 0; i < crowd; i++) person(&f, -22 + i * 10.5f + hf(id * 31 + i) * 5, (3.4f + hf(id + i * 7) * 2.6f) * side, .9f, id * 13 + i, D->boarding >= 0 ? fabsf(sinf(t * 7 + i)) * .12f : 0);
+    for (int i = 0; i < 3; i++) box(&f, -24 + i * 24, -22.8f + i * 24, 6.4f * side - .3f, 6.4f * side + .3f, .9f, 1.5f, i & 1 ? 0xD0587A : 0xE8A23A); // flower tubs
+    if (m->value || !terminus) { // stop marker beside the track, chequered
+        Fr k = frame(m->s + 2.5f); box(&k, 0, .1f, 1.5f * side - .05f, 1.5f * side + .05f, 0, 3, 0x333333);
+        for (int i = 0; i < 4; i++) quad(at(&k, 0, (1.2f + (i & 1) * .35f) * side, 2.6f + (i >> 1) * .35f), at(&k, 0, (1.55f + (i & 1) * .35f) * side, 2.6f + (i >> 1) * .35f), at(&k, 0, (1.55f + (i & 1) * .35f) * side, 2.95f + (i >> 1) * .35f), at(&k, 0, (1.2f + (i & 1) * .35f) * side, 2.95f + (i >> 1) * .35f), ((i ^ (i >> 1)) & 1) ? 0x202020 : 0xFFFFFF);
+    }
+    (void)P;
+}
+static void signal_post(const Mark *m) {
+    Fr f = frame(m->s); float l = -2.6f; bool go = m->clear;
+    box(&f, -.1f, .1f, l - .1f, l + .1f, -.3f, 6.2f, 0xEDEDE6); box(&f, -.13f, .13f, l - .13f, l + .13f, -.3f, 1.2f, 0x2B2B2B);
+    float dx = go ? 1.15f : 1.5f, dy = go ? 1.0f : 0; // arm drops to clear
+    V3 a = at(&f, -.15f, l, 5.6f), b = at(&f, -.15f, l - dx, 5.6f - dy), c = at(&f, -.15f, l - dx, 6.0f - dy), d = at(&f, -.15f, l, 6.0f);
+    quad(a, b, c, d, 0xD8362C);
+    float u = .68f, v = .84f;
+    quad(at(&f, -.17f, l - dx * u, 5.6f - dy * u), at(&f, -.17f, l - dx * v, 5.6f - dy * v), at(&f, -.17f, l - dx * v, 6.0f - dy * v), at(&f, -.17f, l - dx * u, 6.0f - dy * u), 0xFFFFFF);
+    disc(&f, -.2f, l + .4f, 5.7f, .34f, 0x222222); disc(&f, -.22f, l + .4f, 5.7f, .26f, go ? 0x3CF07A : 0xFF4030);
+}
+// A flat eight-sided puff facing the camera, for steam and clouds.
+static void puff(V3 p, float cy, float sy, float w, float h, uint32_t c, int al) {
+    if (N + 24 > MAXN) return;
+    for (int i = 0; i < 8; i++) for (int k = 0; k < 3; k++) {
+        float a = (i + (k == 2)) * .785398f + .39f, x = k ? cosf(a) * w : 0, y = k ? sinf(a) * h : 0;
+        put((V3){p.x + cy * x, p.y + y, p.z - sy * x}, c, al);
+    }
+}
+int scene_build(Vert *out, int max, const Drive *d, float look, float pan, float t, Camera *cam) {
+    O = out; MAXN = max; N = 0; D = d; const Pal *P = &PALS[d->q.weather & 3]; FOG = P->haze;
+    SEA = d->shunt ? 0 : LINES[d->q.line].coast * (d->q.to > d->q.from ? 1 : -1);
+    if (d->q.weather == W_CLEAR) FAR_ = 430; else FAR_ = d->q.weather == W_SUNSET ? 380 : 280;
+    const EngineDef *G = &ENGINES[d->engine];
+    float front = d->s, cab = front - 8.2f, alook = fabsf(look); int road = d->shunt ? drive_siding(d) : -1;
+    float lat0 = road >= 0 ? siding_off(road, cab - YARD0) : 0, latF = road >= 0 ? siding_off(road, front - YARD0) : 0;
+    Fr ef = frame(cab); ef.o = at(&ef, 0, lat0, 0);
+    float yawE = atan2f(ef.fx, ef.fz) + (latF - lat0) / 8.2f; ef.fx = sinf(yawE); ef.fz = cosf(yawE);
+    float sway = sinf(d->wheel * .5f) * .012f * (fabsf(d->v) > 1 ? 1 : 0);
+    float el = -.5f + (look * 1.95f + .5f * alook) , eh = 3.05f + sway;
+    V3 eye = at(&ef, -.6f + alook * .5f, el, eh); E = eye;
+    cam->yaw = yawE + pan + look * .06f + .13f * (1 - alook); // keep the track clear of the window bar
+    cam->pitch = -.17f + alook * .05f + sway * .3f;
+
+    // Sky dome, drawn first and never fogged.
+    float hb = -14, hm = 60, ht = 330;
+    for (int i = 0; i < 20; i++) {
+        float a = i * .31416f, b = a + .31416f; if (cosf(a + .157f - cam->yaw) < .1f) continue;
+        V3 p = {E.x + sinf(a) * 520, 0, E.z + cosf(a) * 520}, q = {E.x + sinf(b) * 520, 0, E.z + cosf(b) * 520}; V3 A = p, B = q, C = q, F = p, H = q, I = p;
+        A.y = B.y = E.y + hb; C.y = F.y = E.y + hm; H.y = I.y = E.y + ht;
+        quadA(A, B, C, F, P->haze, 255, false);
+        if (N + 6 <= MAXN) { put(F, P->haze, 255); put(C, P->haze, 255); put(H, P->sky, 255); put(F, P->haze, 255); put(H, P->sky, 255); put(I, P->sky, 255); }
+        // Two rows of distant hills.
+        for (int r = 0; r < 2; r++) {
+            float R = r ? 480 : 505, h0 = (r ? 12 : 26) + hf(i * 3 + r) * (r ? 24 : 40), h1 = (r ? 12 : 26) + hf(((i + 1) % 20) * 3 + r) * (r ? 24 : 40), hmid = (h0 + h1) / 2 + (hf(i * 7 + r) - .3f) * 18;
+            float c = a + .157f; V3 u = {E.x + sinf(a) * R, E.y - 14, E.z + cosf(a) * R}, m = {E.x + sinf(c) * R, E.y - 14, E.z + cosf(c) * R}, w = {E.x + sinf(b) * R, E.y - 14, E.z + cosf(b) * R}, U = u, M = m, W = w;
+            U.y = E.y + h0 * .7f; M.y = E.y + hmid * .7f; W.y = E.y + h1 * .7f; uint32_t hc = mix(P->far_, P->haze, r ? .45f : .7f);
+            quadA(u, m, M, U, hc, 255, false); quadA(m, w, W, M, hc, 255, false);
+        }
+    }
+    // Sun and clouds.
+    if (d->q.weather < W_RAIN) for (int i = 0; i < 5; i++) {
+        float a = i * 1.3f + .4f + t * .002f; if (cosf(a - cam->yaw) < .3f) continue;
+        for (int k = 0; k < 4; k++) { float b = a + k * .055f, w = k == 1 || k == 2 ? 34 : 22; puff((V3){E.x + sinf(b) * 470, E.y + 125 + i * 17 + (k == 1) * 8, E.z + cosf(b) * 470}, cosf(b), sinf(b), w, w * .42f, d->q.weather ? 0xFFE2BE : 0xFFFFFF, 255); }
+    }
+    cam->sky = N;
+    // Ground strips, coarser with distance.
+    static const float LAT[11] = {-130, -62, -30, -13, -4.4f, -1.7f, 1.7f, 4.4f, 13, 30, 62};
+    static const float LATR = 130;
+    float s = floorf((cab - 14) / 5) * 5; V3 prev[12]; bool have = false; float sStart = s;
+    while (s < cab + FAR_ && s <= d->len) {
+        Fr f = frame(s); V3 row[12];
+        for (int i = 0; i < 12; i++) { float l = i < 11 ? LAT[i] : LATR; row[i] = at(&f, 0, l, fabsf(l) < 2 ? -.12f : ground(s, l)); }
+        if (have) for (int i = 0; i < 11; i++) {
+            float ml = (i < 10 ? LAT[i] + LAT[i + 1] : LAT[10] + LATR) / 2; uint32_t c = ((int)floorf(s / 20) + i) & 1 ? P->grass : P->grass2;
+            if (i == 5) c = P->ballast; else if (i == 4 || i == 6) c = mix(P->ballast, P->grass, .45f);
+            if (d->shunt && fabsf(ml) < 14) c = mix(P->ballast, 0x6E655C, .3f + .2f * (i & 1));
+            if (SEA && ml * SEA > 24) c = d->q.weather == W_SUNSET ? 0xC98A78 : d->q.weather == W_CLEAR ? (((int)floorf(s / 10) + i) & 1 ? 0x3FA3C4 : 0x4BB0CE) : 0x6E93A6;
+            else if (SEA && ml * SEA > 12) c = d->q.weather == W_SNOW ? 0xDDE3E6 : 0xE9D59C;
+            quad(prev[i], prev[i + 1], row[i + 1], row[i], c);
+        }
+        memcpy(prev, row, sizeof prev); have = true; s += s - cab < 60 ? 5 : s - cab < 160 ? 10 : 25;
+    }
+    // Sleepers and rails.
+    for (float k = floorf((cab - 6) / 1.1f) * 1.1f; k < cab + 42; k += 1.1f) { Fr f = frame(k); quad(at(&f, 0, -1.25f, -.05f), at(&f, 0, 1.25f, -.05f), at(&f, .45f, 1.25f, -.05f), at(&f, .45f, -1.25f, -.05f), 0x5B4637); }
+    uint32_t rail = d->q.weather == W_SUNSET ? 0xFFDDB0 : 0xD5DAE0;
+    if (d->shunt) for (int k = 0; k < 3; k++) { rails(k == 2 ? sStart : YARD0, YARD0 + YARD_END + 2, 5, k, rail); Fr f = frame(YARD0 + YARD_END + 1); float o = siding_off(k, YARD_END); box(&f, 0, .6f, o - 1.3f, o + 1.3f, .7f, 1.4f, 0xC23A30); box(&f, .6f, 2, o - .9f, o + .9f, 0, 1.2f, 0x55504A); }
+    else { rails(cab - 14, cab + 60, 5, -1, rail); rails(cab + 60, cab + 240, 15, -1, rail); }
+
+    // Lineside: everything is placed from a hash of its position, so it never needs storing.
+    bool snow = d->q.weather == W_SNOW;
+    for (int c = (int)((cab - 20) / 12); c < (int)((cab + FAR_ * .8f) / 12); c++) {
+        if (c < 0 || c * 12 > d->len) continue;
+        uint32_t h = hsh(c * 977 + d->q.seed); float cs = c * 12 + 3; bool nearSt = false;
+        for (int m = 0; m < d->nm; m++) if (d->mark[m].type == M_STATION && cs > d->mark[m].s - 80 && cs < d->mark[m].s + 20) nearSt = true;
+        Fr f = frame(cs);
+        if (!(c % 4) && !d->shunt) { float l = SEA > 0 ? -5.6f : 5.6f; box(&f, -.1f, .1f, l - .1f, l + .1f, -1, 6.5f, 0x6E5541); box(&f, -.08f, .08f, l - .9f, l + .9f, 5.7f, 5.9f, 0x6E5541); }
+        for (int side = -1; side <= 1; side += 2) {
+            uint32_t k = hsh(h + side); bool sea = SEA && side == SEA; float base = d->shunt ? 24 : nearSt ? 20 : 9, l = side * (base + hf(k) * 34);
+            if (sea) { if (hf(k + 1) < .12f) { float w = side * (45 + hf(k) * 50); box(&f, -2.5f, 2.5f, w - 1, w + 1, -5, -4, 0xF4EBD2); box(&f, -.1f, .1f, w - .1f, w + .1f, -4, 3, 0x6B4A32); tri(at(&f, 0, w, 3), at(&f, 3, w, -3.4f), at(&f, 0, w, -3.4f), hsh(k) & 1 ? 0xE8503A : 0xFFFFFF); } continue; }
+            float gh = ground(cs, l), p = hf(k + 2), far_ = cs - cab;
+            if (p < .55f || (snow && p < .7f)) tree(&f, l, gh - .2f, .9f + hf(k + 3) * .9f, hsh(k) & 1 ? P->leaf : P->leaf2, snow || (k & 8) || LINES[d->q.line].grade > .01f);
+            else if (p < .66f && fabsf(l) > 15) { static const uint32_t w[4] = {0xF1E4C6, 0xE7B79A, 0xD9E2D0, 0xF4F0E6}, r[4] = {0xA9513F, 0x54707C, 0x8A5A3C, 0x7A3B58}; house(&f, l, gh, w[k & 3], r[(k >> 2) & 3], 6, 8, snow); }
+            else if (p < .82f && far_ < 150 && !snow) for (int i = 0; i < 3; i++) { float x = i * 2.2f - 2, y = l + side * hf(k + i + 9) * 4, g = ground(cs + x, y); box(&f, x - .6f, x + .6f, y - .35f, y + .35f, g + .45f, g + 1.15f, 0xF7F4EA); box(&f, x + .5f, x + .95f, y - .2f, y + .2f, g + .8f, g + 1.25f, 0x4A403A); }
+            if (far_ < 130 && !nearSt && !d->shunt && c % 3) { float y = side * 7.2f, g = ground(cs, y); box(&f, 0, 11.5f, y - .06f, y + .06f, g + .7f, g + .85f, 0x9A7B58); box(&f, 0, .2f, y - .1f, y + .1f, g - .3f, g + 1.1f, 0x8A6B4A); }
+        }
+    }
+    // Signs, signals, stations.
+    for (int i = d->nm - 1; i >= 0; i--) {
+        const Mark *m = &d->mark[i]; float g = m->s - cab; if (g < -50 || g > FAR_ * .9f) continue;
+        if (m->type == M_STATION) { station(m, P, t, i == d->nm - 1); continue; }
+        if (g < -2) continue;
+        if (m->type == M_SIGNAL) { signal_post(m); continue; }
+        Fr f = frame(m->s); float l = -2.9f; box(&f, -.06f, .06f, l - .06f, l + .06f, -.5f, 2.4f, 0x777777);
+        if (m->type == M_LIMIT) { disc(&f, -.1f, l, 2.9f, .85f, 0xD8362C); disc(&f, -.13f, l, 2.9f, .68f, 0xFFFFFF); digit(&f, -.16f, l - .46f, 2.5f, m->value / 10, .4f, 0x1A1A1A); digit(&f, -.16f, l + .06f, 2.5f, m->value % 10, .4f, 0x1A1A1A); }
+        else { // whistle board: a yellow square with a W
+            quad(at(&f, -.1f, l - .75f, 2.2f), at(&f, -.1f, l + .75f, 2.2f), at(&f, -.1f, l + .75f, 3.7f), at(&f, -.1f, l - .75f, 3.7f), 0xFFCB2E);
+            static const float w[5][2] = {{-.5f, 3.4f}, {-.28f, 2.5f}, {0, 3.1f}, {.28f, 2.5f}, {.5f, 3.4f}};
+            for (int k = 0; k < 4; k++) quad(at(&f, -.13f, l + w[k][0] - .08f, w[k][1]), at(&f, -.13f, l + w[k][0] + .08f, w[k][1]), at(&f, -.13f, l + w[k + 1][0] + .08f, w[k + 1][1]), at(&f, -.13f, l + w[k + 1][0] - .08f, w[k + 1][1]), 0x1A1A1A);
+        }
+    }
+    // Wagons in the yard, and those we are pushing.
+    if (d->shunt) {
+        for (int i = 0; i < d->nw; i++) if (d->wag[i].siding >= 0) { Fr f = frame(d->wag[i].s); wagon(&f, siding_off(d->wag[i].siding, d->wag[i].s + 4 - YARD0), d->wag[i].color, d->wag[i].want && d->wag[i].want - 1 != d->wag[i].siding, t); }
+        for (int i = d->coupled - 1; i >= 0; i--) { float s0 = d->s + i * WAGON_LEN; Fr f = frame(s0); const Wagon *w = &d->wag[d->order[i]]; wagon(&f, siding_off(road, s0 + 4 - YARD0), w->color, w->want, t); }
+        Fr f = frame(YARD0 + 60); house(&f, -15, -.5f, 0xC98F62, 0x54707C, 8, 26, snow);
+        for (int k = 0; k < 3; k++) { Fr n = frame(YARD0 + YARD_CLEAR - 6); float o = siding_off(k, 60) + 2.2f; box(&n, -.05f, .05f, o - .05f, o + .05f, 0, 1.6f, 0x777777); quad(at(&n, -.08f, o - .5f, 1.5f), at(&n, -.08f, o + .5f, 1.5f), at(&n, -.08f, o + .5f, 2.7f), at(&n, -.08f, o - .5f, 2.7f), 0x2F6E78); digit(&n, -.1f, o - .2f, 1.7f, k + 1, .4f, 0xFFFFFF); }
+    }
+    // Our own engine, seen from the cab: boiler, dome, chimney and a running plate.
+    const Fr *f = &ef; float r = .82f, by = 1.95f; uint32_t body = G->body;
+    box(f, .2f, 8, -1.25f, 1.25f, 1.0f, 1.12f, shade(body, .6f));
+    box(f, 7.8f, 8.1f, -1.25f, 1.25f, .7f, 1.25f, 0xC8362C);
+    for (int part = 0; part < 4; part++) {
+        float s0 = part == 0 ? .1f : part == 1 ? 3.2f : part == 2 ? 3.36f : 6.0f, s1 = part == 0 ? 3.2f : part == 1 ? 3.36f : part == 2 ? 6.0f : 7.6f; float rr = part == 1 ? r + .03f : r;
+        uint32_t c = part == 1 ? G->trim : part == 3 ? 0x2E2B2C : body;
+        for (int i = 0; i < 10; i++) { float a = i * .31416f, b = a + .31416f; quad(at(f, s0, cosf(a) * rr, by + sinf(a) * rr), at(f, s1, cosf(a) * rr, by + sinf(a) * rr), at(f, s1, cosf(b) * rr, by + sinf(b) * rr), at(f, s0, cosf(b) * rr, by + sinf(b) * rr), shade(c, .62f + .55f * sinf(a + .3f))); }
+    }
+    for (int k = 0; k < 2; k++) { // brass dome and chimney
+        float c0 = k ? 6.8f : 4.4f, R0 = k ? .2f : .3f, R1 = k ? .27f : .18f, y0 = by + r - .06f, y1 = y0 + (k ? .55f : .3f); uint32_t c = k ? 0x2E2B2C : G->trim;
+        for (int i = 0; i < 8; i++) { float a = i * .7854f, b = a + .7854f; quad(at(f, c0 + sinf(a) * R0, cosf(a) * R0, y0), at(f, c0 + sinf(b) * R0, cosf(b) * R0, y0), at(f, c0 + sinf(b) * R1, cosf(b) * R1, y1), at(f, c0 + sinf(a) * R1, cosf(a) * R1, y1), shade(c, .75f + .35f * cosf(a - 1))); if (!k) tri(at(f, c0 + sinf(a) * R1, cosf(a) * R1, y1), at(f, c0 + sinf(b) * R1, cosf(b) * R1, y1), at(f, c0, 0, y1 + .08f), shade(c, 1.15f)); }
+    }
+    // Translucent things last: steam, then rain or snow.
+    float work = d->regulator * (d->reverser ? 1 : 0), cy = cosf(cam->yaw), sy = sinf(cam->yaw);
+    for (int i = 0; i < 7; i++) {
+        float age = i + d->puffPhase, w = .3f + age * .34f; int al = (int)((work * 150 + 28) * (1 - age / 7)); if (al < 4) continue;
+        V3 p = at(f, 6.8f - age * (.25f + d->v * .06f), .3f * sinf(i * 2.1f + d->puffs) * age * .3f, by + 1.7f + age * .72f);
+        puff(p, cy, sy, w, w, 0xFFFFFF, al);
+    }
+    if (d->q.weather >= W_RAIN) for (int i = 0; i < 90; i++) {
+        bool sn = snow; float sp = sn ? 2.2f : 16, x = hf(i * 3) * 24 - 12, z = 2.2f + hf(i * 3 + 1) * 22, y = fmodf(hf(i * 3 + 2) * 12 - t * sp * (.8f + hf(i) * .4f), 12); if (y < 0) y += 12; y -= 5;
+        z = fmodf(z - d->wheel, 22); if (z < 0) z += 22; z += 2.2f; if (sn) x += sinf(t + i) * .5f;
+        V3 c = {E.x + sy * z + cy * x, E.y + y, E.z + cy * z - sy * x}; float w = sn ? .045f : .012f, h = sn ? .045f : .35f; V3 a = {c.x - cy * w, c.y - h, c.z + sy * w}, b = {c.x + cy * w, c.y - h, c.z - sy * w}, e = b, g = a; e.y += 2 * h; g.y += 2 * h;
+        quadA(a, b, e, g, sn ? 0xFFFFFF : 0xDDEBF5, sn ? 230 : 130, false);
+    }
+    return N;
+}
