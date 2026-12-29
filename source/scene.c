@@ -993,10 +993,17 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     LIT = 1; if (lift) return N;
     // Translucent things last: steam, then rain or snow.
     float work = d->regulator * (d->reverser ? 1 : 0);
-    for (int i = 0; i < 12; i++) {
-        float age = (i + d->puffPhase) * .62f, w = .32f + age * .4f; int al = (int)((work * 190 + 34) * (1 - age / 7.4f) * fminf(1, age * 2 + .2f)); if (al < 4) continue;
-        V3 p = at(f, 6.8f - age * (.25f + d->v * .06f), .3f * sinf(i * 2.1f + d->puffs) * age * .3f, by + 1.7f + age * .72f);
-        puff(p, cy, sy, w, w, (i - (int)d->puffs) * 1.7f, d->q.weather == W_SUNSET ? 0xFFE6CE : 0xF6F8FA, al);
+    // Chimney smoke rolls out all the time the fire is in, and is darker just after coal goes on.
+    static float soot; soot += ((d->shovel > 0 ? 1 : 0) - soot) * (d->shovel > 0 ? .12f : .012f); float top = by + r + .55f, going = fabsf(d->v), hot = fminf(1, d->fire * 1.6f);
+    bool dusk = d->q.weather == W_SUNSET; uint32_t grey = mix(dusk ? 0xB09C90 : 0xA4A8AC, 0x505255, soot * .8f);
+    for (int i = 0; i < 14; i++) {
+        float n = t * 3.2f, u = (i + n - floorf(n)) / 14, id = fmodf(floorf(n) - i, 97), w = .25f + u * 1.9f; int al = (int)(hot * (225 + 30 * soot) * (1 - u) * fminf(1, u * 14 + .35f)); if (al < 4) continue;
+        puff(at(f, 6.8f - u * (.8f + going * .5f), sinf(id * 2.3f) * u * 1.1f, top + u * (4.6f - fminf(going, 14) * .13f)), cy, sy, w, w, id * 1.7f + u, grey, al);
+    }
+    // Every beat of the engine adds a white puff of steam, stronger the harder it works.
+    for (int i = 0; i < 8 && work > .02f; i++) {
+        float age = (i + d->puffPhase) * .62f, w = .26f + age * .4f; int al = (int)((work * 170 + 60) * (1 - age / 5) * fminf(1, age * 2 + .3f)); if (al < 4) continue;
+        puff(at(f, 6.8f - age * (.25f + going * .06f), .09f * sinf(i * 2.1f + d->puffs) * age, top + .1f + age * .8f), cy, sy, w, w, (i - (int)d->puffs) * 1.7f, dusk ? 0xFFE6CE : 0xF6F8FA, al);
     }
     if (d->plume > .02f && !rear && d->burst) for (int i = 0; i < 9; i++) { // the safety valve: straight up from the top of the boiler
         float age = fmodf(t * 1.6f + i / 9.f, 1), w = .2f + age * 1.3f; int al = (int)(235 * d->plume * (1 - age)); if (al < 4) continue;
