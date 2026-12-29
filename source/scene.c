@@ -485,6 +485,14 @@ int scene_round(Vert *out, int max, const Game *g, int sel, float outx, float tu
     if (al > 0) for (int i = 0; i < N_ENGINES; i++) if (!g->eng[i].owned) shadow_draw(&shadow[k > .5f][i], al);
     return N;
 }
+// A round cover over a driving wheel, standing on the running plate at height h.
+static void splasher(const Fr *f, float c, float l0, float l1, float h, float R, uint32_t body, uint32_t trim) {
+    for (int i = 0; i < 8; i++) {
+        float a = i * .3927f, b = a + .3927f, x0 = c + cosf(a) * R, x1 = c + cosf(b) * R, y0 = h + sinf(a) * R, y1 = h + sinf(b) * R, q = .86f;
+        quad(at(f, x0, l0, y0), at(f, x1, l0, y1), at(f, x1, l1, y1), at(f, x0, l1, y0), shade(body, .72f + .4f * sinf(a + .2f)));
+        for (int k = 0; k < 2; k++) { float l = k ? l1 : l0, o = l + (l > 0 ? .01f : -.01f); tri(at(f, c, l, h), at(f, x0, l, y0), at(f, x1, l, y1), shade(body, .88f)); quad(at(f, c + (x0 - c) * q, o, h + (y0 - h) * q), at(f, x0, o, y0), at(f, x1, o, y1), at(f, c + (x1 - c) * q, o, h + (y1 - h) * q), trim); }
+    }
+}
 int scene_build(Vert *out, int max, const Drive *d, float look, float back, float pan, float t, Camera *cam) {
     O = out; MAXN = max; N = 0; D = d; const Pal *P = &PALS[d->q.weather % N_WEATHERS]; FOG = P->haze;
     SEA = d->shunt ? 0 : LINES[d->q.line].coast * (d->q.to > d->q.from ? 1 : -1);
@@ -619,13 +627,25 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     }
     // Our own engine, seen from the cab: boiler, dome, chimney and a running plate.
     const Fr *f = &ef; float r = .82f, by = 1.95f; uint32_t body = d->paint[0], trim = d->paint[1];
-    box(f, -1.6f, 8, -1.25f, 1.25f, 1.0f, 1.12f, 0x3B3738);
+    bool saddle = strchr(ENGINES[d->engine].wheels, 'S') != NULL, tanks = !saddle && strchr(ENGINES[d->engine].wheels, 'T') != NULL;
+    for (int i = 0; i < 12; i++) box(f, -1.6f + i * .8f, -.8f + i * .8f, -1.25f, 1.25f, 1.0f, 1.12f, i & 1 ? 0x66605C : 0x5C5753); // planked running plate
+    // The boiler's sides come straight down to the plate, wider at the firebox.
+    box(f, 3.0f, 6.0f, -r + .01f, r - .01f, 1.12f, by, body); box(f, -.2f, 3.0f, -.9f, .9f, 1.12f, by + .1f, body);
+    for (int k = -1; k <= 1; k += 2) {
+        float in = k * .8f, o = k * 1.18f, a = in < o ? in : o, b = in < o ? o : in;
+        if (tanks) { // side tanks, lined out, with a filler on top
+            box(f, -.4f, 5.3f, a, b, 1.12f, 2.2f, body); float l = k * 1.19f; for (int j = 0; j < 2; j++) box(f, -.2f, 5.1f, l - .012f, l + .012f, j ? 2.02f : 1.24f, j ? 2.08f : 1.3f, trim); for (int j = 0; j < 2; j++) box(f, j ? 5.04f : -.2f, j ? 5.1f : -.14f, l - .012f, l + .012f, 1.24f, 2.08f, trim);
+            box(f, -.4f, 5.3f, o - .03f, o + .03f, 2.2f, 2.25f, trim); box(f, 4.2f, 4.6f, k * 1.0f - .14f, k * 1.0f + .14f, 2.2f, 2.34f, trim);
+        }
+        for (int j = 0; j < 4; j++) box(f, 1.2f + j * 2, 1.28f + j * 2, k * .79f - .06f, k * .79f + .06f, 2.36f, 2.42f, 0xD9A441);
+        box(f, .1f, 7.5f, k * .85f - .018f, k * .85f + .018f, 2.37f, 2.41f, 0xF0C860); // handrail
+    }
     { // Below the running plate: frames, a deep valance, wheels, rods and cylinders, all standing on the rails.
         const char *w = ENGINES[d->engine].wheels; int n = (w[2] - '0') / 2, lead = (w[0] - '0') / 2; float R = .5f, sp = n > 3 ? 1.12f : 1.35f, last = lead ? 5.3f : 6.2f, tn = d->wheel / R;
         box(f, -1.6f, 7.9f, -.72f, .72f, .3f, 1.0f, 0x2B2A2C); for (int k = -1; k <= 1; k += 2) {
             box(f, -1.6f, 7.9f, k * 1.22f - .03f, k * 1.22f + .03f, .8f, 1.0f, trim);
             box(f, -1.6f, 8, k * 1.25f - .05f, k * 1.25f + .05f, 1.0f, 1.16f, trim);
-            for (int i = 0; i < n; i++) { float c = last - i * sp; box(f, c - .42f, c + .42f, k * 1.0f - .12f, k * 1.0f + .12f, 1.12f, 1.3f, body); box(f, c - .24f, c + .24f, k * 1.0f - .12f, k * 1.0f + .12f, 1.3f, 1.4f, body); } // wheel arches
+            if (!tanks) for (int i = 0; i < n; i++) splasher(f, last - i * sp, k * .8f, k * 1.16f, 1.12f, saddle ? .4f : n > 3 ? .5f : .6f, body, trim);
             for (int i = 0; i < n; i++) wheel(f, last - i * sp, k * .94f, R, tn, d->paint[2]);
             for (int i = 0; i < lead; i++) wheel(f, 7.1f - i * .75f, k * .94f, .32f, d->wheel / .32f, d->paint[2]);
             float cx = cosf(tn) * R * .5f, cy = R + sinf(tn) * R * .5f; box(f, last - (n - 1) * sp + cx - .1f, last + cx + .1f, k * 1.1f - .04f, k * 1.1f + .04f, cy - .06f, cy + .06f, 0xC9CED2);
@@ -640,7 +660,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         box(f, 8.1f, 8.2f, k * .8f - .2f, k * .8f + .2f, .82f, 1.18f, 0x55504C); // buffers
     }
     for (int part = 0; part < 4; part++) {
-        float s0 = part == 0 ? .1f : part == 1 ? 3.2f : part == 2 ? 3.36f : 6.0f, s1 = part == 0 ? 3.2f : part == 1 ? 3.36f : part == 2 ? 6.0f : 7.6f; float rr = part == 1 ? r + .03f : r;
+        float s0 = part == 0 ? -.35f : part == 1 ? 3.2f : part == 2 ? 3.36f : 6.0f, s1 = part == 0 ? 3.2f : part == 1 ? 3.36f : part == 2 ? 6.0f : 7.6f; float rr = part == 1 ? r + .03f : r; if (saddle && part < 3) rr += .1f;
         uint32_t c = part == 1 ? trim : part == 3 ? 0x2E2B2C : body;
         for (int i = 0; i < 10; i++) { float a = i * .31416f, b = a + .31416f; quad(at(f, s0, cosf(a) * rr, by + sinf(a) * rr), at(f, s1, cosf(a) * rr, by + sinf(a) * rr), at(f, s1, cosf(b) * rr, by + sinf(b) * rr), at(f, s0, cosf(b) * rr, by + sinf(b) * rr), shade(c, .62f + .55f * sinf(a + .3f))); }
     }
@@ -648,6 +668,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         float c0 = k ? 6.8f : 4.4f, R0 = k ? .2f : .3f, R1 = k ? .27f : .18f, y0 = by + r - .06f, y1 = y0 + (k ? .55f : .3f); uint32_t c = k ? 0x2E2B2C : trim;
         for (int i = 0; i < 8; i++) { float a = i * .7854f, b = a + .7854f; quad(at(f, c0 + sinf(a) * R0, cosf(a) * R0, y0), at(f, c0 + sinf(b) * R0, cosf(b) * R0, y0), at(f, c0 + sinf(b) * R1, cosf(b) * R1, y1), at(f, c0 + sinf(a) * R1, cosf(a) * R1, y1), shade(c, .75f + .35f * cosf(a - 1))); if (!k) tri(at(f, c0 + sinf(a) * R1, cosf(a) * R1, y1), at(f, c0 + sinf(b) * R1, cosf(b) * R1, y1), at(f, c0, 0, y1 + .08f), shade(c, 1.15f)); }
     }
+    if (saddle) for (int k = -1; k <= 1; k += 2) box(f, .1f, 6.0f, k * .87f - .055f, k * .87f + .055f, 1.5f, by, body);
     if (d->kit && !d->shunt && !(d->rescue && d->stage > R_FETCH)) fitting(f, 8.2f, d->kit);
     LIT = 1; if (lift) return N;
     // Translucent things last: steam, then rain or snow.

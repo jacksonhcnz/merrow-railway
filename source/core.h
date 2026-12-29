@@ -1,6 +1,6 @@
 // Railway simulation: portable C, no 3DS headers, so it can be tested on a PC.
 #pragma once
-#define GAME_VERSION "0.8.0" // shown on the title menu and in the options; raise it with every update
+#define GAME_VERSION "0.8.1" // shown on the title menu and in the options; raise it with every update
 #include <stdbool.h>
 #include <stdint.h>
 
