@@ -10,7 +10,11 @@ The island, engines, characters, art and music are all original to this project.
 Copy `merrow-railway.3dsx` to `/3ds/` on the SD card and start it from the
 Homebrew Launcher. It also runs in the Azahar emulator. For sound on a console
 you need `sdmc:/3ds/dspfirm.cdc` (dump it once with the DSP1 homebrew app);
-without it the game is silent. Saves live in `/3ds/merrow-railway/`.
+without it the game is silent.
+
+The main menu has three save slots, kept in `/3ds/merrow-railway/`. A save from
+version 0.1.0 becomes slot 1. The gear opens the options: music, sounds, and a
+helper who looks after the coal and water for you.
 
 ## In the cab
 | Control | Action |
@@ -29,6 +33,8 @@ On the island: L / R change tab, X changes speed, START saves and returns to the
 
 ## Build
 `./build.sh` uses devkitPro's Docker image. With devkitARM installed, run `make`.
+`./build-web.sh` makes the browser version in `build/web` (serve that folder over HTTP).
+Browser saves and 3DS saves are not interchangeable.
 `./test.sh` runs the rules, driving and scene tests on your computer (needs only gcc).
 `python3 tools/gen_assets.py` redraws the art and tune (needs numpy and Pillow).
 
@@ -38,7 +44,9 @@ On the island: L / R change tab, X changes speed, START saves and returns to the
 | `source/core.c` | Lines, engines, track, money, quests, weekly report |
 | `source/drive.c` | Engine physics, signals, stations, shunting, scoring |
 | `source/scene.c` | The 3D view, built as triangles |
-| `source/platform.c` | 3DS graphics, touch and sound |
+| `source/ui.c`, `source/synth.c` | Shared widgets and sound effects |
+| `source/platform.c` | 3DS graphics, touch, sound and storage |
+| `web/` | The same layer for browsers, and the page |
 | `source/main.c` | Screens and main loop |
 
 `core`, `drive` and `scene` use no 3DS code. Balance numbers are in the tables

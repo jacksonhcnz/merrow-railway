@@ -4,26 +4,39 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #ifdef DEVTOOLS
 #define DEV_SPEED 5
 #else
 #define DEV_SPEED 1
 #endif
-typedef enum { SC_TITLE, SC_INTRO, SC_ISLAND, SC_DRIVE, SC_RESULT, SC_REPORT, SC_OVER } Screen;
+typedef enum { SC_TITLE, SC_INTRO, SC_ISLAND, SC_DRIVE, SC_RESULT, SC_REPORT, SC_OVER, SC_OPTIONS } Screen;
 typedef enum { T_LINES, T_ENGINES, T_TRACK, T_QUESTS, T_OFFICE } Tab;
 static Game g; static Drive d; static Screen sc = SC_TITLE; static Tab tab = T_QUESTS;
-static int selLine, selEng = -1, selQuest = -1, qEng, speed = 1, gain, frame_no, introPage, carry; static bool hasSave, paused, confirmNew, saveFailed; static float look, pan, T, saved, devIod;
+static int selLine, selEng = -1, selQuest = -1, qEng, speed = 1, gain, frame_no, introPage, carry; static bool paused, saveFailed; static float look, pan, T, saved, devIod;
 static const char *const JOBS[N_JOBS] = {"Passengers", "Cargo", "Shunting"};
-#define SAVE_DIR "sdmc:/3ds/merrow-railway"
-static bool load(Game *o) { FILE *f = fopen(SAVE_DIR "/save.bin", "rb"); if (!f) return false; bool ok = fread(o, sizeof *o, 1, f) == 1 && game_valid(o); fclose(f); return ok; }
-static void save(void) {
-    mkdir("sdmc:/3ds", 0777); mkdir(SAVE_DIR, 0777);
-    FILE *f = fopen(SAVE_DIR "/save.new", "wb"); bool ok = f && fwrite(&g, sizeof g, 1, f) == 1; if (f && fclose(f)) ok = false;
-    // Keep the old save until the new one is completely written.
-    if (ok) { remove(SAVE_DIR "/save.bin"); ok = rename(SAVE_DIR "/save.new", SAVE_DIR "/save.bin") == 0; }
-    saveFailed = !ok; saved = 2.5f; hasSave = hasSave || ok;
+#define N_SLOTS 3
+typedef enum { EMPTY, GOOD, DAMAGED } SlotState;
+static Game slots[N_SLOTS]; static SlotState slotState[N_SLOTS]; static int slot, menuSel, asking = -1; static Screen optBack;
+static void slot_path(char *o, size_t n, int i, const char *ext) { snprintf(o, n, SAVE_DIR "/save%d.%s", i + 1, ext); }
+static SlotState load(Game *o, int i) {
+    char p[64]; slot_path(p, sizeof p, i, "bin"); FILE *f = fopen(p, "rb"); if (!f) return EMPTY;
+    bool ok = fread(o, sizeof *o, 1, f) == 1 && game_valid(o); fclose(f); return ok ? GOOD : DAMAGED;
 }
+static void load_all(void) {
+    // Version 0.1 had a single save: it becomes slot 1.
+    char p[64]; slot_path(p, sizeof p, 0, "bin"); FILE *f = fopen(p, "rb"); if (f) fclose(f); else if (rename(SAVE_DIR "/save.bin", p) == 0) storage_changed();
+    for (int i = 0; i < N_SLOTS; i++) slotState[i] = load(&slots[i], i);
+}
+static bool write_file(const char *path, const char *tmp, const void *d, size_t n) {
+    storage_ready(); FILE *f = fopen(tmp, "wb"); bool ok = f && fwrite(d, n, 1, f) == 1; if (f && fclose(f)) ok = false;
+    // Keep the old file until the new one is completely written.
+    if (ok) { remove(path); ok = rename(tmp, path) == 0; } storage_changed(); return ok;
+}
+static void save(void) { char p[64], t[64]; slot_path(p, sizeof p, slot, "bin"); slot_path(t, sizeof t, slot, "new"); saveFailed = !write_file(p, t, &g, sizeof g); saved = 2.5f; }
+static void options_load(void) { Options o; FILE *f = fopen(SAVE_DIR "/options.bin", "rb"); if (!f) return; if (fread(&o, sizeof o, 1, f) == 1 && o.version == 1 && o.music <= 5 && o.sfx <= 5 && o.fireman <= 1) opt = o; fclose(f); }
+static void go_title(void) { load_all(); menuSel = slot; asking = -1; sc = SC_TITLE; }
+static void enter_railway(void) { sc = g.over ? SC_OVER : g.reportReady ? SC_REPORT : g.seenIntro ? SC_ISLAND : SC_INTRO; tab = T_QUESTS; selLine = 0; selEng = selQuest = -1; speed = 1; introPage = 0; }
+static void new_railway(int i) { slot = i; game_new(&g, (u32)(clock_seconds() * 1e6) ^ 0x5bd1e995u * (i + 1)); enter_railway(); }
 static void bar(float x, float y, float w, float h, float v, u32 c) { rrect(x, y, w, h, h / 2, RGB(0xCDBE98)); if (v > .04f) rrect(x, y, fmaxf(h, w * v), h, h / 2, c); }
 static u32 health(float v) { return v >= 70 ? RGB(GREEN) : v >= 45 ? RGB(BRASS) : RGB(RED); }
 static void stars(float x, float y, int n) { for (int i = 0; i < 3; i++) star(x + i * 11, y, 5.5f, i < n ? RGB(BRASS) : RGB(0xCDBE98)); }
@@ -171,15 +184,15 @@ static void tab_quests(void) {
     if (button(228, 162, 82, 36, "Back", RGB(INK), true)) selQuest = -1;
 }
 static void tab_office(void) {
-    char b[32]; header("Director's Office", NULL); text(SMALL, 10, 32, LEFT, RGB(MUTE), "Dame Odette Plume expects, by Friday night:");
+    header("Director's Office", NULL); text(SMALL, 10, 32, LEFT, RGB(MUTE), "Dame Odette Plume expects, by Friday night:");
     for (int i = 0; i < 2; i++) {
         int v = goal_value(&g, i), t = g.now.target[i], y = 50 + i * 34; rrect(6, y, 308, 31, 5, RGB(PAPER)); bool cash = g.now.goal[i] == G_PROFIT;
         text(BODY, 12, y, LEFT, RGB(INK), "%s", goal_text(g.now.goal[i])); text(BODY, 308, y, RIGHT, v >= t ? RGB(GREEN) : RGB(INK), cash ? "\xC2\xA3%d of \xC2\xA3%d" : "%d of %d", v, t); bar(12, y + 20, 296, 6, v < 0 ? 0 : v > t ? 1 : v / (float)t, v >= t ? RGB(GREEN) : RGB(BRASS));
     }
     text(SMALL, 10, 122, LEFT, RGB(INK), "This week   In \xC2\xA3%d   Out \xC2\xA3%d   Mishaps %d", (int)g.now.income, (int)g.now.costs, g.now.incidents);
     static const char *const sn[3] = {"Pause", "Normal", "Fast"}; for (int i = 0; i < 3; i++) if (button(10 + i * 102, 142, 96, 24, sn[i], speed == i ? RGB(TEAL) : RGB(0xC9B98F), true)) speed = i;
-    if (button(10, 174, 96, 26, saved > 0 ? saveFailed ? "SD card error" : "Saved!" : "Save", RGB(INK), true)) save();
-    snprintf(b, sizeof b, "Music: %s", music_on ? "on" : "off"); if (button(112, 174, 96, 26, b, RGB(INK), snd_ok)) { snd_music(false); music_on = !music_on; }
+    if (button(10, 174, 96, 26, saved > 0 ? saveFailed ? "Not saved!" : "Saved!" : "Save", RGB(INK), true)) save();
+    if (button(112, 174, 96, 26, "Options", RGB(INK), true)) { optBack = SC_ISLAND; sc = SC_OPTIONS; }
     if (button(214, 174, 96, 26, "How to play", RGB(BRASS), true)) { introPage = 1; sc = SC_INTRO; }
 }
 static void bottom_island(void) {
@@ -271,7 +284,7 @@ static void bottom_drive(float dt) {
     if (kDown & KEY_DUP) d.regulator = fminf(1, d.regulator + .1f);
     if (kDown & KEY_DDOWN) d.regulator = fmaxf(0, d.regulator - .1f);
     // B is a gentle service brake while held; the lever can go further in an emergency.
-    if (kHeld & KEY_B) { bk = fmaxf(bk, fminf(.55f, bk + dt * .8f)); d.regulator = fmaxf(0, d.regulator - dt * 3); } else if (hidKeysUp() & KEY_B) bk = 0;
+    if (kHeld & KEY_B) { bk = fmaxf(bk, fminf(.55f, bk + dt * .8f)); d.regulator = fmaxf(0, d.regulator - dt * 3); } else if (kUp & KEY_B) bk = 0;
     if (d.regulator > .02f && !(kHeld & KEY_B) && kDown & KEY_DUP) bk = 0;
     d.brake = bk;
     if (d.regulator > .15f && d.brake > .4f && fabsf(d.v) < .1f && d.msgT <= 0 && d.boarding < 0) { snprintf(d.msg, sizeof d.msg, "Let the brake off!"); d.msgT = 1; }
@@ -282,6 +295,7 @@ static void bottom_drive(float dt) {
     int bx = 196, bw = 118, n = d.shunt ? 4 : 3, bh = h / n;
     if (button(bx, y + 2, d.shunt ? 57 : bw, bh - 6, d.shunt ? "Coal" : "Shovel coal  (Y)", RGB(0x5A4A40), true) || kDown & KEY_Y) { if (d.shovel <= 0) snd_play(S_COAL, .7f, 1); drive_shovel(&d); }
     int iy = d.shunt ? y + 2 : y + 2 + bh, ix = d.shunt ? bx + 61 : bx; button(ix, iy, d.shunt ? 57 : bw, bh - 6, d.shunt ? "Water" : "Hold for water  (X)", RGB(0x2F7FA0), true); d.injector = pressing(ix, iy, d.shunt ? 57 : bw, bh - 6) || kHeld & KEY_X;
+    if (opt.fireman) { if (d.fire < .65f) drive_shovel(&d); if (d.water < .5f) d.injector = true; } // the helper keeps steam up
     int wy = d.shunt ? y + 2 + bh : y + 2 + bh * 2; button(bx, wy, bw, bh - 6, "Whistle  (A)", RGB(BRASS), true); d.whistle = pressing(bx, wy, bw, bh - 6) || kHeld & KEY_A; snd_whistle(d.whistle);
     if (d.shunt) {
         int ky = y + 2 + bh * 2; if (button(bx, ky, 30, bh - 6, "-", RGB(INK), d.keep > 0)) d.keep--;
@@ -289,8 +303,8 @@ static void bottom_drive(float dt) {
         text(SMALL, bx + 59, ky + bh / 2 - 9, CENTER, RGB(PAPER), "keep %d", d.keep);
         if (button(bx, ky + bh, bw, bh - 6, "Uncouple rest", RGB(RED), d.coupled > d.keep) || kDown & KEY_SELECT) { int c = d.coupled; drive_uncouple(&d); if (d.coupled != c) snd_play(S_CLANK, .8f, 1); }
     }
-    circlePosition cp; hidCircleRead(&cp); float want = kHeld & KEY_L ? -1 : kHeld & KEY_R ? 1 : 0; look += (want - look) * fminf(1, dt * 9); if (fabsf(look - want) < .01f) look = want;
-    float pw = abs(cp.dx) > 20 ? cp.dx / 150.0f * .7f : 0; pan += (pw - pan) * fminf(1, dt * 7);
+    float want = kHeld & KEY_L ? -1 : kHeld & KEY_R ? 1 : 0; look += (want - look) * fminf(1, dt * 9); if (fabsf(look - want) < .01f) look = want;
+    float pw = stick_x * .7f; pan += (pw - pan) * fminf(1, dt * 7);
     int puffs = d.puffs, coupled = d.coupled, board = d.boarding; float worst = 0; for (int i = 0; i < N_FAULTS; i++) if (i != F_SPEED) worst += d.fault[i];
     for (int i = 0; i < 2 * DEV_SPEED; i++) drive_step(&d, dt / 2);
     if (d.puffs != puffs && (d.regulator > .02f || d.slip > 0)) snd_play(S_CHUFF, .3f + .6f * d.regulator, .85f + fabsf(d.v) * .015f);
@@ -327,61 +341,122 @@ static const char *const HELP[5][2] = {
     {"Driving well", "Obey the round speed signs and stop at red signals. Whistle at the yellow W boards. Stop level with the chequered marker. Be gentle!"},
 };
 static void intro(void) {
-    C2D_SceneBegin(topL); image(IMG_TITLE, 0, 0, 1, 1); rrect(24, 20, 352, 200, 8, RGBA(CREAM, 246)); text(TITLE, 200, 26, CENTER, RGB(INK), "%s", HELP[introPage][0]); rect(44, 58, 312, 2, RGB(BRASS)); text_wrap(BODY, 44, 68, 312, 21, RGB(INK), HELP[introPage][1]);
+    image(IMG_TITLE, 0, 0, 1, 1); rrect(24, 20, 352, 200, 8, RGBA(CREAM, 246)); text(TITLE, 200, 26, CENTER, RGB(INK), "%s", HELP[introPage % 5][0]); rect(44, 58, 312, 2, RGB(BRASS)); text_wrap(BODY, 44, 68, 312, 21, RGB(INK), HELP[introPage % 5][1]);
 }
-int main(void) {
-    osSetSpeedupEnable(true); gfxInitDefault(); gfxSet3D(true); Result rom = romfsInit();
-    if (R_FAILED(rom) || !gfx_init()) { consoleInit(GFX_BOTTOM, NULL); printf("\n Could not load the game's files.\n Copy the .3dsx to the SD card again.\n\n Press START to leave."); while (aptMainLoop()) { hidScanInput(); if (hidKeysDown() & KEY_START) break; gspWaitForVBlank(); } gfxExit(); return 1; }
-    snd_init();
+// ---------------------------------------------------------------- main menu and options
+static void gear(float x, float y, float r, u32 c, u32 hole) {
+    for (int i = 0; i < 8; i++) { float a = i * .785398f, u = cosf(a), v = sinf(a), w = r * .24f, q = r * 1.32f; tri2(x - v * w, y + u * w, x + v * w, y - u * w, x + u * q + v * w * .7f, y + v * q - u * w * .7f, c); tri2(x - v * w, y + u * w, x + u * q + v * w * .7f, y + v * q - u * w * .7f, x + u * q - v * w * .7f, y + v * q + u * w * .7f, c); }
+    circle(x, y, r, c); circle(x, y, r * .42f, hole);
+}
+static void bin_icon(float x, float y, u32 c, u32 gap) { rect(x - 7, y - 6, 14, 2, c); rect(x - 3, y - 8, 6, 2, c); rrect(x - 5.5f, y - 3, 11, 12, 2, c); for (int i = -1; i <= 1; i++) rect(x + i * 3 - .5f, y - 1, 1, 8, gap); }
+static void menu(void) {
+    char b[48]; text(SMALL, 12, 13, LEFT, RGB(BRASS), "Every engine has its day");
+    if (asking >= 0) {
+        rrect(14, 52, 292, 134, 8, RGB(CREAM)); text(TITLE, 160, 60, CENTER, RGB(INK), "Clear railway %d?", asking + 1); text(BODY, 160, 92, CENTER, RGB(MUTE), "This can't be undone.");
+        if (button(28, 128, 126, 42, "Yes, clear it", RGB(RED), true)) { char p[64]; slot_path(p, sizeof p, asking, "bin"); remove(p); storage_changed(); load_all(); asking = -1; }
+        else if (button(166, 128, 126, 42, "No, keep it  (B)", RGB(TEAL), true) || kDown & KEY_B) asking = -1;
+        return;
+    }
+    bool gp = pressing(276, 2, 42, 38); rrect(280, 5 + gp, 34, 32, 7, RGB(0x2A505C)); gear(297, 21 + gp, 8, RGB(CREAM), RGB(0x2A505C));
+    if (hit(276, 2, 42, 38) || kDown & KEY_X) { snd_play(S_CLICK, .5f, 1); optBack = SC_TITLE; sc = SC_OPTIONS; return; }
+    if (kDown & KEY_DUP) menuSel = (menuSel + N_SLOTS - 1) % N_SLOTS;
+    if (kDown & KEY_DDOWN) menuSel = (menuSel + 1) % N_SLOTS;
+    for (int i = 0; i < N_SLOTS; i++) {
+        int y = 44 + i * 57; const Game *s = &slots[i]; SlotState st = slotState[i]; bool p = pressing(10, y, 254, 50);
+        if (i == menuSel) rrect(7, y - 3, 306, 56, 9, RGB(BRASS));
+        rrect(10, y, 300, 50, 7, st == EMPTY ? RGB(0x2A505C) : p ? RGB(PAPER) : RGB(CREAM)); rrect(10, y, 38, 50, 7, st == EMPTY ? RGB(0x35646F) : RGB(TEAL)); text(TITLE, 29, y + 12, CENTER, RGB(CREAM), "%d", i + 1);
+        if (st == EMPTY) { text(BODY, 60, y + 7, LEFT, RGB(CREAM), "New railway"); text(SMALL, 60, y + 26, LEFT, RGB(0xA9C0C0), "An empty slot, ready to build"); }
+        else if (st == DAMAGED) { text(BODY, 60, y + 7, LEFT, RGB(RED), "This save can't be read"); text(SMALL, 60, y + 26, LEFT, RGB(MUTE), "Clear it to use the slot again"); }
+        else {
+            int le = 0, en = 0, fr = 0; for (int k = 0; k < N_LINES; k++) le += s->line[k].owned; for (int k = 0; k < N_ENGINES; k++) { en += s->eng[k].owned; fr += s->eng[k].owned && s->eng[k].firstRate; }
+            text(BODY, 60, y + 4, LEFT, RGB(INK), "Week %d", s->now.week); text(BODY, 256, y + 4, RIGHT, s->money < 0 ? RGB(RED) : RGB(INK), "\xC2\xA3%d", (int)s->money);
+            snprintf(b, sizeof b, "%d lines, %d engines", le, en); text(SMALL, 60, y + 26, LEFT, RGB(MUTE), "%s", s->over ? "The railway has closed" : b); if (fr) { star(236, y + 34, 6, RGB(BRASS)); text(SMALL, 246, y + 26, LEFT, RGB(INK), "%d", fr); }
+        }
+        if (st != EMPTY) { bin_icon(288, y + 25, RGB(MUTE), RGB(CREAM)); if (hit(266, y, 44, 50)) { snd_play(S_CLICK, .5f, 1); asking = menuSel = i; return; } }
+        if (hit(10, y, st == EMPTY ? 300 : 254, 50) || (kDown & KEY_A && menuSel == i)) {
+            menuSel = i; if (st == DAMAGED) { asking = i; return; } snd_play(S_BELL, .6f, 1);
+            if (st == EMPTY) new_railway(i); else { slot = i; g = slots[i]; enter_railway(); } return;
+        }
+    }
+    text(SMALL, 160, 217, CENTER, RGB(0xA9C0C0), "%s", snd_ok ? "Tap a railway to begin" : "No sound: DSP firmware not found (see README)");
+}
+static bool volume_row(int y, const char *name, uint8_t *v) {
+    bool ch = false; text(BODY, 14, y + 4, LEFT, RGB(INK), "%s", name);
+    if (button(122, y, 32, 28, "-", RGB(INK), *v > 0)) { --*v; ch = true; }
+    if (button(276, y, 32, 28, "+", RGB(INK), *v < 5)) { ++*v; ch = true; }
+    for (int i = 0; i < 5; i++) { rrect(163 + i * 22, y + 5, 17, 18, 4, i < *v ? RGB(TEAL) : RGB(0xCDBE98)); if (hit(161 + i * 22, y, 22, 28)) { *v = *v == i + 1 && !i ? 0 : i + 1; ch = true; } }
+    return ch;
+}
+static void options(void) {
+    panel(); header("Options", NULL); static Options was; static bool open; if (!open) { was = opt; open = true; }
+    if (volume_row(42, "Music", &opt.music)) snd_volume();
+    if (volume_row(80, "Sounds", &opt.sfx)) snd_play(S_BELL, .6f, 1);
+    text(BODY, 14, 122, LEFT, RGB(INK), "Coal and water"); static const char *const n[2] = {"I'll do it", "Helper does it"};
+    for (int i = 0; i < 2; i++) if (button(i ? 214 : 122, 118, i ? 94 : 86, 28, n[i], opt.fireman == i ? RGB(TEAL) : RGB(0xC9B98F), true)) opt.fireman = i;
+    text(SMALL, 14, 152, LEFT, RGB(MUTE), "The helper keeps the fire hot and the boiler full.");
+    if (button(60, 184, 200, 40, "Done", RGB(RED), true) || kDown & KEY_B) { if (memcmp(&was, &opt, sizeof opt)) write_file(SAVE_DIR "/options.bin", SAVE_DIR "/options.new", &opt, sizeof opt); open = false; sc = optBack; }
+}
+static void start_up(void) {
+    storage_ready(); options_load(); snd_init(); load_all();
 #ifdef DEVTOOLS // jump straight to a scene described on the SD card
     { FILE *f = fopen(SAVE_DIR "/dev.txt", "r"); int m = -1, a = 0, b = 0, c = 0, w = 0, e = 0; float at = 0, v = 0; if (f) { if (fscanf(f, "%d %d %d %d %d %d %f %f %f", &m, &a, &b, &c, &w, &e, &at, &v, &devIod) < 1) m = -1; fclose(f); }
       if (m >= 0) { game_new(&g, 5); g.seenIntro = 1; g.money = 9000; sc = SC_ISLAND; for (int i = 0; i < N_LINES; i++) g.line[i].owned = 1; for (int i = 0; i < N_ENGINES; i++) { g.eng[i].owned = i < 6; if (i > 1 && i < 6) engine_assign(&g, i, i, i % 3); } g.line[0].sec[1].signal = 1; }
       if (m >= 10) { g.eng[0].firstRate = 1; g.eng[0].useful = 97; g.eng[3].useful = 31; game_tick(&g, 700); tab = m % 5; if (m >= 15) { g.day = 5; g.minute = DAY_END - 5; g.line[0].sec[2].blocked = 1; g.line[0].sec[1].cond = 41; } selLine = a; selEng = b; selQuest = c; qEng = e; }
       else if (m >= 0) { for (int i = 0; i < 4; i++) g.line[a].sec[i].signal = 1; g.quest[0] = (Quest){.live = 1, .type = m, .line = a, .from = b, .to = c, .weather = w, .seed = 77, .reward = 250, .days = 3}; selQuest = 0; drive_start(&d, &g, 0, e); if (at > 0) d.s = at; if (d.shunt) d.points[0] = b; d.v = v; d.time = .01f; d.brake = v > 0 ? 0 : 1; d.regulator = v > 0 ? .5f : 0; for (int i = 0; i < d.nm; i++) if (d.mark[i].s < d.s - 1) d.mark[i].done = 1; sc = SC_DRIVE; } }
 #endif
-    Game tmp; hasSave = load(&tmp); u64 last = svcGetSystemTick();
-    while (aptMainLoop()) {
-        input_poll(); u64 now = svcGetSystemTick(); float dt = (now - last) / (float)SYSCLOCK_ARM11; last = now; if (dt > .05f) dt = .05f; T += dt; frame_no++; if (saved > 0) saved -= dt;
-        Screen was = sc; float iod = osGet3DSliderState() * .06f + devIod; snd_music(sc != SC_DRIVE);
+}
+static double last;
+static bool frame(void) { // false when it is time to leave
+        input_poll(); double now = clock_seconds(); float dt = now - last; last = now; if (dt > .05f) dt = .05f; if (dt < 0) dt = 0; T += dt; frame_no++; if (saved > 0) saved -= dt;
+        Screen was = sc; float iod = depth_slider() * .06f + devIod; snd_music(sc != SC_DRIVE);
         if (sc == SC_ISLAND && !g.reportReady && !g.over) { static const float rate[3] = {0, 9, 27}; game_tick(&g, dt * rate[speed]); }
-        C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+        frame_begin();
         // The bottom screen goes first: in the cab it also moves the train.
-        C2D_TargetClear(bot, RGB(INK)); C2D_SceneBegin(bot);
+        target(ON_BOTTOM, RGB(INK));
         switch (was) {
-        case SC_TITLE:
-            rect(0, 0, 320, 240, RGB(INK)); text(SMALL, 160, 14, CENTER, RGB(BRASS), "Every engine has its day");
-            if (confirmNew) { text(BODY, 160, 60, CENTER, RGB(CREAM), "Start again and replace your save?"); if (button(40, 100, 115, 44, "Yes, start again", RGB(RED), true)) { game_new(&g, (u32)svcGetSystemTick()); confirmNew = false; introPage = 0; sc = SC_INTRO; } if (button(165, 100, 115, 44, "No, keep it", RGB(TEAL), true)) confirmNew = false; break; }
-            if (button(60, 56, 200, 48, "Carry on", RGB(TEAL), hasSave) && load(&g)) sc = SC_ISLAND;
-            if (button(60, 118, 200, 48, "New railway", RGB(RED), true)) { if (hasSave) confirmNew = true; else { game_new(&g, (u32)svcGetSystemTick()); introPage = 0; sc = SC_INTRO; } }
-            text(SMALL, 160, 196, CENTER, RGB(PAPER), "%s", snd_ok ? "START leaves the game" : "No sound: DSP firmware not found (see README)"); break;
+        case SC_TITLE: menu(); break;
+        case SC_OPTIONS: options(); break;
         case SC_INTRO:
             panel(); text(BODY, 160, 60, CENTER, RGB(MUTE), "%d of 5", introPage + 1); if (button(60, 100, 200, 48, introPage < 4 ? "Next" : "To work!", RGB(RED), true) || kDown & KEY_A) { if (++introPage > 4) { introPage = 0; g.seenIntro = 1; sc = SC_ISLAND; save(); } }
-            if (g.seenIntro && button(110, 166, 100, 30, "Close", RGB(INK), true)) { introPage = 0; sc = SC_ISLAND; } break;
+            if (g.seenIntro && sc == SC_INTRO && button(110, 166, 100, 30, "Close", RGB(INK), true)) { introPage = 0; sc = SC_ISLAND; } break;
         case SC_ISLAND: bottom_island(); break;
         case SC_DRIVE: bottom_drive(dt); break;
         case SC_RESULT: panel(); if (button(60, 96, 200, 48, "Back to the railway", RGB(RED), true) || kDown & KEY_A) { sc = SC_ISLAND; tab = T_ENGINES; selEng = selQuest = -1; } break;
         case SC_REPORT: panel(); text(BODY, 160, 60, CENTER, RGB(INK), "The weekly report is in"); if (button(60, 100, 200, 48, "Yes, Director!", RGB(RED), true) || kDown & KEY_A) { g.reportReady = 0; sc = g.over ? SC_OVER : SC_ISLAND; tab = T_OFFICE; save(); } break;
-        case SC_OVER: panel(); if (button(60, 96, 200, 48, "Try again", RGB(RED), true)) { game_new(&g, (u32)svcGetSystemTick()); g.seenIntro = 1; sc = SC_ISLAND; tab = T_QUESTS; save(); } break;
+        case SC_OVER: panel(); if (button(60, 96, 200, 48, "Try again", RGB(RED), true)) { new_railway(slot); g.seenIntro = 1; sc = SC_ISLAND; save(); } break;
         }
         if (was == SC_ISLAND && g.reportReady) { sc = SC_REPORT; snd_play(S_BELL, .8f, 1); }
         if (was == SC_DRIVE && d.state == D_DONE) { float m = g.now.income; gain = quest_finish(&g, selQuest, d.engine, d.score); carry = (int)(g.now.income - m); selQuest = -1; sc = SC_RESULT; snd_play(d.score >= 70 ? S_BELL : S_BAD, .9f, 1); save(); }
         // Top screen, once per eye. Only the cab view has depth.
         for (int eye = 0; eye < (iod > 0 ? 2 : 1); eye++) {
-            C3D_RenderTarget *t = eye ? topR : topL; C2D_TargetClear(t, was == SC_DRIVE ? __builtin_bswap32(scene_sky(d.q.weather) << 8 | 255) : RGB(INK)); C2D_SceneBegin(t);
+            Target t = eye ? ON_TOP_RIGHT_EYE : ON_TOP; target(t, was == SC_DRIVE ? RGB(scene_sky(d.q.weather)) : RGB(INK));
             switch (was) {
-            case SC_TITLE: image(IMG_TITLE, 0, 0, 1, 1); text(TITLE, 201, 13, CENTER, RGBA(INK, 160), "Merrow Island Railway"); text(TITLE, 200, 11, CENTER, RGB(CREAM), "Merrow Island Railway"); break;
-            case SC_INTRO: if (!eye) intro(); else { image(IMG_TITLE, 0, 0, 1, 1); rrect(24, 20, 352, 200, 8, RGBA(CREAM, 246)); text(TITLE, 200, 26, CENTER, RGB(INK), "%s", HELP[introPage % 5][0]); rect(44, 58, 312, 2, RGB(BRASS)); text_wrap(BODY, 44, 68, 312, 21, RGB(INK), HELP[introPage % 5][1]); } break;
+            case SC_TITLE: case SC_OPTIONS: image(IMG_TITLE, 0, 0, 1, 1); text(TITLE, 201, 13, CENTER, RGBA(INK, 160), "Merrow Island Railway"); text(TITLE, 200, 11, CENTER, RGB(CREAM), "Merrow Island Railway"); break;
+            case SC_INTRO: intro(); break;
             case SC_ISLAND: top_island(); break;
-            case SC_DRIVE: C2D_Flush(); draw_scene(t, &d, look, pan, T, iod * (eye ? 1 : -1), !eye); C2D_SceneBegin(t); top_drive(); break;
+            case SC_DRIVE: draw_scene(t, &d, look, pan, T, iod * (eye ? 1 : -1), !eye); top_drive(); break;
             case SC_RESULT: top_result(); break;
             case SC_REPORT: top_report(); break;
             case SC_OVER: rect(0, 0, 400, 240, RGB(INK)); text(TITLE, 200, 80, CENTER, RGB(CREAM), "The railway has closed"); text(BODY, 200, 120, CENTER, RGB(PAPER), "The money ran out, but the engines believe in you."); break;
             }
-            C2D_Flush();
         }
-        C3D_FrameEnd(0);
-        if (kDown & KEY_START && was == SC_TITLE) break;
-        if (kDown & KEY_START && was == SC_ISLAND) { save(); sc = SC_TITLE; }
-    }
-    snd_exit(); gfx_exit(); romfsExit(); gfxExit(); return 0;
+        frame_end();
+        // START on the menu leaves the game. The browser version has nowhere to go.
+#ifndef __EMSCRIPTEN__
+        if (kDown & KEY_START && was == SC_TITLE) return false;
+#endif
+        if (kDown & KEY_START && was == SC_ISLAND) { save(); go_title(); }
+        return true;
 }
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+static void web_frame(void) { frame(); }
+int main(void) { if (!plat_init()) return 1; last = clock_seconds(); start_up(); emscripten_set_main_loop(web_frame, 0, true); return 0; }
+#else
+int main(void) {
+    if (!plat_init()) return 1;
+    last = clock_seconds(); start_up();
+    while (aptMainLoop() && frame()) {}
+    snd_exit(); plat_exit(); return 0;
+}
+#endif
