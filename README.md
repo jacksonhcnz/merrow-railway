@@ -24,21 +24,23 @@ the time in hand. It turns amber for the last minute, and red if you are late.
 
 | Control | Action |
 |---|---|
-| Touch levers | Regulator, brake, reverser |
+| Touch the desk | Swing the regulator, brake and reverser levers; pull the whistle cord; top up the fire and water beside their gauges |
+| Tap the folded map | Spread it out or fold it away; the train keeps going |
+| Tap the job card | Read it up close, and pause |
 | D-pad up / down | Regulator |
 | B (hold) | Gentle brake |
 | D-pad left / right | Reverser (when stopped) |
 | Y / X / A | Shovel coal / add water / whistle |
 | L / R (hold) | Look out of the left / right side |
-| L + R together | Look back along the train (or hold "Look back" on the touch screen) |
+| L + R together | Look back along the train |
 | Circle Pad | Turn your head |
-| SELECT | Uncouple (shunting) |
-| START | Job card and pause (or tap the objective line) |
+| SELECT | Open or fold the map; uncouple (shunting) |
+| START | Job card and pause |
 
 Every stretch of line has its own tunnels, bridges and level crossings, always in the same
 places. Whistle at the yellow W board before a crossing. Some bridges have a lower speed limit.
-The strip at the top of the touch screen shows what is coming: brown for a tunnel, blue for a
-bridge, a red cross for a crossing.
+The map shows what is coming: brown for a tunnel, blue for a bridge, a red cross for a crossing.
+Along its foot is the whole trip, with a red arrow for the train.
 
 ## Jobs
 Every engine has its own job, and gets a new one the morning after it is done. A job that is stopped or goes

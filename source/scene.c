@@ -693,7 +693,7 @@ static void hoop(const Fr *f, float x, float l, float h, const float (*v)[2], in
         for (int j = 0; j < 2; j++) { float r0 = j * w / 2, r1 = r0 + w / 2, o0 = j ? w * .6f : 0, o1 = j ? 0 : w * .6f, t0 = j ? 0 : -1, t1 = j ? 1 : 0; V3 nr[4]; const float q[4][3] = {{ax, ay, t0}, {bx, by, t0}, {bx, by, t1}, {ax, ay, t1}}; for (int k = 0; k < 4; k++) nr[k] = unit(dirn(f, q[k][2] ? -.35f : -1, q[k][0] * q[k][2], q[k][1] * q[k][2]));
             quadN(at(f, x - o0, l + a[0] + ax * r0, h + a[1] + ay * r0), at(f, x - o0, l + b[0] + bx * r0, h + b[1] + by * r0), at(f, x - o1, l + b[0] + bx * r1, h + b[1] + by * r1), at(f, x - o1, l + a[0] + ax * r1, h + a[1] + ay * r1), nr, c); } });
 }
-static void dial(const Fr *f, float x, float l, float h, float r, float v, float red, uint32_t metal) { // matches gauge() in ui.c
+static void dial(const Fr *f, float x, float l, float h, float r, float v, float red, uint32_t metal) {
     float ring[20][2]; for (int i = 0; i < 20; i++) { ring[i][0] = cosf(i * .314159f) * r; ring[i][1] = sinf(i * .314159f) * r; } hoop(f, x, l, h, (const float (*)[2])ring, 20, r * .2f, metal);
     EVEN = true; for (int i = 0; i < 20; i++) { const float *a = ring[i], *b = ring[(i + 1) % 20]; tri(at(f, x - .002f, l, h), at(f, x - .002f, l + a[0], h + a[1]), at(f, x - .002f, l + b[0], h + b[1]), 0xF6ECD2); }
     #define ANG(q) (3.92699f - (q) * 4.71239f)

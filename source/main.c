@@ -281,34 +281,104 @@ static void top_drive(void) {
     if (a[0]) { float w = text_width(BODY, a), x = 200; rrect(x - w / 2 - 10, 20, w + 20, 20, 8, RGBA(INK, 200)); bool red = !d.shunt && d.next >= 0 && d.mark[d.next].type == M_SIGNAL && !d.mark[d.next].clear && d.boarding < 0; text(BODY, x, 20, CENTER, red ? RGB(0xFF9080) : RGB(CREAM), "%s", a); }
     if (d.msgT > 0) { float w = text_width(BODY, d.msg); rrect(200 - w / 2 - 10, 138, w + 20, 21, 8, RGBA(CREAM, 240)); text(BODY, 200, 138, CENTER, RGB(INK), "%s", d.msg); }
 }
-static float lever(int x, int y, int w, int h, float v, const char *name, u32 col) {
-    text(SMALL, x + w / 2, y, CENTER, RGB(PAPER), "%s", name); y += 16; h -= 16; rrect(x + w / 2 - 6, y, 12, h, 6, RGB(0x0A181D));
-    for (int i = 0; i <= 5; i++) rect(x + 4, y + 11 + (h - 22) * i / 5.0f, w - 8, 1, RGBA(PAPER, 60));
-    float t = h - 22; if (pressing(x, y, w, h)) { v = 1 - (tp.y - y - 11) / t; v = v < .03f ? 0 : v > .97f ? 1 : v; }
-    float ky = y + t * (1 - v); rrect(x + 2, ky + 2, w - 4, 22, 8, RGBA(0, 90)); rrect(x + 2, ky, w - 4, 22, 8, col); rrect(x + 8, ky + 4, w - 16, 3, 1.5f, RGBA(WHITE, 90)); text(SMALL, x + w / 2, ky + 6, CENTER, RGB(WHITE), "%d", (int)(v * 10 + .5f)); return v;
+// ---- the driver's desk: everything here is drawn as something you could take hold of
+#define WOODC 0x4B3426
+#define STEEL 0x1C2B30
+static float mapAmt; static bool mapOpen; // 0 folded, 1 spread out
+static void plate(float x, float y, float w, float h) { // a dark steel plate, screwed to the wood
+    rrect(x, y + 1, w, h, 5, RGBA(0, 90)); rrect(x, y, w, h, 5, RGB(STEEL)); for (int i = 0; i < 4; i++) circle(x + (i & 1 ? w - 4 : 4), y + (i & 2 ? h - 4 : 4), 1.3f, RGB(0x6F8086));
+}
+static void arm(float x, float y, float a, float r, u32 grip) { // a steel lever on a brass boss, a in radians anticlockwise from the right
+    float c = cosf(a), q = -sinf(a), gx = x + c * r, gy = y + q * r, hx = x + c * r * .58f, hy = y + q * r * .58f;
+    line(x + 1, y + 3, gx + 1, gy + 3, 7, RGBA(0, 90)); line(x, y, gx, gy, 6, RGB(0x7F8C90)); line(x - q, y + c - 2, gx - q, gy + c - 2, 2, RGB(0xD5DDDF));
+    line(hx, hy, gx, gy, 11, grip); circle(hx, hy, 5.5f, grip); circle(gx, gy, 7, grip); circle(gx - 2, gy - 2.5f, 2, RGBA(WHITE, 120));
+    circle(x, y, 9, RGB(0x8A6026)); circle(x, y, 7.5f, RGB(BRASS)); circle(x, y, 3, RGB(0x8A6026));
+}
+static void notch(float x, float y, float a, float r0, float r1, float w, u32 c) { line(x + cosf(a) * r0, y - sinf(a) * r0, x + cosf(a) * r1, y - sinf(a) * r1, w, c); }
+static float regulator_lever(int x, int y, int w, int h, float v) { // swings up and down in its quadrant
+    const float SW = 1.05f; plate(x, y, w, h); float px = x + 12, py = y + 16 + (h - 18) / 2.f, r = fminf(44, (h - 18) / 2.f / .87f - 8);
+    if (pressing(x, y, w, h)) { v = (atan2f(py - tp.y, fmaxf(tp.x - px, 6)) + SW) / (2 * SW); v = v < .04f ? 0 : v > .96f ? 1 : v; }
+    text(SMALL, x + w / 2, y + 1, CENTER, RGB(PAPER), "Regulator");
+    for (int i = 0; i < 12; i++) { float a = -SW + 2 * SW * i / 12, b = a + SW / 6; line(px + cosf(a) * r * .8f, py - sinf(a) * r * .8f, px + cosf(b) * r * .8f, py - sinf(b) * r * .8f, 5, RGB(0x0A181D)); }
+    for (int i = 0; i <= 5; i++) notch(px, py, -SW + 2 * SW * i / 5, r - 3, r + 5, 2, i ? RGB(BRASS) : RGB(PAPER));
+    arm(px, py, -SW + 2 * SW * v, r, RGB(RED)); return v;
+}
+static float brake_valve(int x, int y, int w, int h, float v) { // half a turn, from off to hard on
+    plate(x, y, w, h); float r = fminf(40, h - 32), px = x + w / 2.f, py = y + 9 + r;
+    if (pressing(x, y, w, h)) { float dx = tp.x - px, dy = py - tp.y; v = dy < 0 ? dx > 0 : 1 - atan2f(dy, dx) / 3.14159f; v = v < .05f ? 0 : v > .95f ? 1 : v; }
+    for (int i = 0; i <= 8; i++) notch(px, py, 3.14159f * (1 - i / 8.f), r - 9, r + 1, 3, i < 3 ? RGB(GREEN) : i < 6 ? RGB(BRASS) : RGB(RED));
+    text(SMALL, x + 7, y + 3, LEFT, RGB(PAPER), "Off"); text(SMALL, x + w - 7, y + 3, RIGHT, RGB(PAPER), "On"); text(SMALL, px, y + h - 14, CENTER, RGB(PAPER), "Brake");
+    circle(px, py, 13, RGB(0x8A6026)); circle(px, py, 11.5f, RGB(0xB98A38)); arm(px, py, 3.14159f * (1 - v), r - 2, RGB(TEAL)); return v;
+}
+static int reverser_lever(int x, int y, int w, int h, int v) { // three notches: back, middle, forward. Returns where it was put
+    static float shown; plate(x, y, w, h); float r = fminf(40, h - 32), px = x + w / 2.f, py = y + 9 + r; int to = v;
+    if (pressing(x, y, w, h)) { float a = atan2f(fmaxf(py - tp.y, 0), tp.x - px); to = a > 2 ? -1 : a < 1.14f ? 1 : 0; }
+    for (int i = -1; i <= 1; i++) { notch(px, py, 1.5708f - i, r - 6, r + 3, 9, RGB(0x0A181D)); }
+    text(SMALL, x + 5, y + 2, LEFT, v < 0 ? RGB(BRASS) : RGB(PAPER), "Back"); text(SMALL, x + w - 5, y + 2, RIGHT, v > 0 ? RGB(BRASS) : RGB(PAPER), "Fwd"); text(SMALL, px, y + h - 14, CENTER, RGB(PAPER), "Reverser");
+    shown += (v - shown) * .3f; arm(px, py, 1.5708f - shown, r - 2, RGB(BRASS)); return to;
+}
+static void level_gauge(float x, float y, float r, float v, float low, bool fire) { // red when it needs topping up
+    circle(x, y + 1.5f, r + 3, RGBA(0, 90)); circle(x, y, r + 2.5f, RGB(0x8A6026)); circle(x, y, r + 1.2f, RGB(BRASS)); circle(x, y, r - 1, RGB(CREAM)); v = v < 0 ? 0 : v > 1 ? 1 : v;
+    #define GA(q) (3.92699f - 4.71239f * (q))
+    for (int i = 0; i < 14; i++) { float a = GA(i / 14.f), b = GA((i + 1) / 14.f), q = r - 3.5f; line(x + cosf(a) * q, y - sinf(a) * q, x + cosf(b) * q, y - sinf(b) * q, r > 15 ? 3.5f : 2.5f, i / 14.f < low ? RGB(RED) : fire ? RGB(0xE8963A) : RGB(0x3A8FBF)); }
+    if (r > 15) { float iy = y + r * .5f; if (fire) { circle(x, iy + 1, 4, RGB(RED)); tri2(x - 4, iy, x + 4, iy, x + 1, iy - 8, RGB(RED)); circle(x, iy + 2, 2, RGB(0xF2C230)); } else { circle(x, iy + 1, 4, RGB(0x2F7FA0)); tri2(x - 3.8f, iy, x + 3.8f, iy, x, iy - 7, RGB(0x2F7FA0)); } }
+    float a = GA(v), c = cosf(a), q = -sinf(a), n = r - 5, t = r > 15 ? 2.2f : 1.5f; tri2(x + c * n, y + q * n, x - q * t, y + c * t, x + q * t, y - c * t, RGB(INK)); circle(x, y, fminf(2.8f, r * .17f), RGB(INK));
+}
+static bool feed(int x, int y, int w, int h, const char *name, const char *key, u32 col, bool low) { // the button beside a gauge
+    bool p = pressing(x, y, w, h); if (low && (frame_no / 20) % 2) rrect(x - 2, y - 2, w + 4, h + 6, 7, RGB(0xFFD27A)); bool r = button(x, y, w, h, "", col, true); float m = y + h / 2.f + (p ? 2 : 0);
+    if (h > 34) { text(SMALL, x + w / 2, m - 14, CENTER, RGB(WHITE), "%s", name); text(SMALL, x + w / 2, m, CENTER, RGB(PAPER), "%s", key); } else text(SMALL, x + w / 2, m - 7, CENTER, RGB(WHITE), "%s", name); return r;
+}
+static bool whistle_cord(int x, int y, int w, int h) { // pull it down and hold
+    static float pull; bool p = pressing(x, y, w, h), on = p || kHeld & KEY_A; float cx = x + w / 2.f, rest = h * .42f, want = p ? fmaxf(12, fminf(h - rest - 34, tp.y - y - rest - 10)) : on ? 18 : 0; pull += (want - pull) * .4f;
+    float sway = on ? 0 : sinf(T * 2.1f) * 1.5f, hy = y + rest + pull; line(cx + 1, y + 8, cx + sway + 1, hy, 3, RGBA(0, 80)); line(cx, y + 6, cx + sway, hy, 2.5f, RGB(0xD8CDB0)); for (float q = y + 12; q < hy - 3; q += 6) line(cx - 1.2f, q + 1, cx + 1.2f, q - 1, 1, RGB(0x9A8E70));
+    circle(cx, y + 6, 6, RGB(0x8A6026)); circle(cx, y + 6, 4.5f, RGB(BRASS)); circle(cx, y + 6, 2, RGB(STEEL)); cx += sway;
+    circle(cx, hy, 3.5f, RGB(BRASS)); rrect(cx - 6, hy + 3, 14, 27, 6, RGBA(0, 80)); rrect(cx - 7, hy + 1, 14, 27, 6, RGB(RED)); rrect(cx - 4, hy + 4, 3, 19, 1.5f, RGBA(WHITE, 90)); rect(cx - 7, hy + 9, 14, 1.5f, RGB(BRASS)); rect(cx - 7, hy + 20, 14, 1.5f, RGB(BRASS));
+    text(SMALL, x + w / 2, y + h - 14, CENTER, RGB(PAPER), "Whistle"); return on;
+}
+static void bull_clip(float x, float y, float k) { // holds the job card; y is the top edge of the card
+    for (int i = -1; i <= 1; i += 2) { circle(x + i * 5 * k, y - 7 * k, 4.5f * k, RGB(0xB9C4C8)); circle(x + i * 5 * k, y - 7 * k, 2.5f * k, RGB(WOODC)); } tri2(x - 16 * k, y + 7 * k, x + 16 * k, y + 7 * k, x + 9 * k, y - 4 * k, RGB(0x59666B)); tri2(x - 16 * k, y + 7 * k, x + 9 * k, y - 4 * k, x - 9 * k, y - 4 * k, RGB(0x59666B));
+    rrect(x - 18 * k, y + 4 * k, 36 * k, 5 * k, 2 * k, RGB(0x37444A)); line(x - 9 * k, y - 3 * k, x + 9 * k, y - 3 * k, 1.5f * k, RGB(0xB9C4C8));
+}
+static void lined(float x, float y, float w, float h, float from, float lead) { // ruled card
+    rrect(x + 1, y + 2, w, h, 3, RGBA(0, 90)); rrect(x, y, w, h, 3, RGB(0xFBF5E4)); rect(x, y + from - lead, w, 1, RGB(0xE59A90)); for (float q = from; q < h - 3; q += lead) rect(x + 1, y + q, w - 2, 1, RGB(0xBFD3DC));
+}
+static void map_paper(float m) { // the map, folded or part way open: panels lean alternately to and from the light
+    float x = 8 - 4 * m, y = 7 - 3 * m, w = 100 + 212 * m, h = 50 + 44 * m, n = m > .5f ? 6 : 4; rrect(x + 1, y + 2, w, h, 3, RGBA(0, 90));
+    for (int i = 0; i < n; i++) rect(x + w * i / n, y, w / n + .5f, h, i & 1 ? RGB(0xE3D6B4) : RGB(0xF1E7CB)); if (m > .5f) rect(x, y + h / 2, w, 1, RGBA(0x8A7A58, 70));
+    if (m > 0) return;
+    // The cover: the line it shows, in its own colour
+    static const int Y[5] = {40, 33, 37, 29, 34}; const LineDef *L = &LINES[d.q.line]; rect(x, y, w, 17, RGB(TEAL)); text(SMALL, x + w / 2, y + 1, CENTER, RGB(CREAM), "%s", L->name);
+    for (int i = 0; i < 4; i++) line(18 + i * 20, Y[i] + 8, 38 + i * 20, Y[i + 1] + 8, 3, RGB(L->color)); for (int i = 0; i < 5; i++) { circle(18 + i * 20, Y[i] + 8, 3.5f, RGB(INK)); circle(18 + i * 20, Y[i] + 8, 2, RGB(WHITE)); }
+    for (int i = 1; i < 4; i++) rect(x + w * i / 4, y, 1, h, RGBA(0x6A5A3C, 60)); tri2(x + w, y + h, x + w - 11, y + h, x + w, y + h - 11, RGB(WOODC)); tri2(x + w - 11, y + h, x + w, y + h - 11, x + w - 11, y + h - 11, RGB(0xCFC09A)); // a turned-up corner
+}
+static void whole_line(void) { // along the foot of the open map: the full trip, and how far we have come
+    float k = 284 / d.len; rect(18, 84, 284, 3, RGB(LINES[d.q.line].color));
+    for (int i = 0; i < d.nm; i++) if (d.mark[i].type == M_STATION) { float x = 18 + d.mark[i].s * k; circle(x, 85.5f, 4.5f, RGB(INK)); circle(x, 85.5f, 3, d.mark[i].value ? d.mark[i].done ? RGB(GREEN) : RGB(WHITE) : RGB(0xA9A084)); }
+    float x = 18 + d.s * k; tri2(x + 5, 85.5f, x - 5, 80, x - 5, 91, RGB(RED));
 }
 static void route_strip(void) {
-    rrect(6, 4, 308, 56, 6, RGB(PAPER)); float s0 = d.s - 60, k = 292 / 900.0f; rect(12, 38, 296, 3, RGB(INK));
+    float s0 = d.s - 60, k = 292 / 900.0f; rect(12, 46, 296, 3, RGB(INK));
     for (int i = 0; i < d.nf; i++) {
         const Feat *f = &d.feat[i]; float a = 14 + (f->s0 - s0) * k, b = 14 + (f->s1 - s0) * k; if (b < 16 || a > 304) continue; if (a < 14) a = 14; if (b > 306) b = 306;
-        if (f->type == FT_TUNNEL) rrect(a, 33, b - a, 12, 4, RGB(0x6E6256));
-        else if (f->type == FT_BRIDGE) { rect(a, 41, b - a, 5, RGB(0x4BB0CE)); rect(a, 34, 2, 8, RGB(INK)); rect(b - 2, 34, 2, 8, RGB(INK)); rect(a, 34, b - a, 1.5f, RGB(INK)); }
-        else { float m = (a + b) / 2; line(m - 4, 35, m + 4, 44, 2.5f, RGB(RED)); line(m - 4, 44, m + 4, 35, 2.5f, RGB(RED)); }
+        if (f->type == FT_TUNNEL) rrect(a, 41, b - a, 12, 4, RGB(0x6E6256));
+        else if (f->type == FT_BRIDGE) { rect(a, 49, b - a, 5, RGB(0x4BB0CE)); rect(a, 42, 2, 8, RGB(INK)); rect(b - 2, 42, 2, 8, RGB(INK)); rect(a, 42, b - a, 1.5f, RGB(INK)); }
+        else { float m = (a + b) / 2; line(m - 4, 43, m + 4, 52, 2.5f, RGB(RED)); line(m - 4, 52, m + 4, 43, 2.5f, RGB(RED)); }
     }
-    for (int i = 0; i < d.nd; i++) if (!d.drift[i].done) { float x = 14 + (d.drift[i].s - s0) * k; if (x > 12 && x < 300) { circle(x + 2, 36, 5, RGB(0x8FB4CC)); circle(x + 2, 36, 4, RGB(WHITE)); circle(x + 6, 37, 3, RGB(WHITE)); } }
+    for (int i = 0; i < d.nd; i++) if (!d.drift[i].done) { float x = 14 + (d.drift[i].s - s0) * k; if (x > 12 && x < 300) { circle(x + 2, 44, 5, RGB(0x8FB4CC)); circle(x + 2, 44, 4, RGB(WHITE)); circle(x + 6, 45, 3, RGB(WHITE)); } }
     for (int i = 0; i < d.nm; i++) {
         const Mark *m = &d.mark[i]; float x = 14 + (m->s - s0) * k; if (x < 14 || x > 304) continue;
-        if (m->type == M_CRANE || m->type == M_SITE) { if (m->done) continue; rect(x - .5f, 14, 1.5f, 25, RGB(INK)); if (m->type == M_SITE) tri2(x + 1, 14, x + 1, 25, x + 12, 19.5f, RGB(RED)); else { line(x, 26, x + 13, 13, 3, RGB(BRASS)); line(x + 13, 13, x + 13, 22, 1, RGB(INK)); circle(x + 13, 23, 2, RGB(RED)); } continue; }
-        if (m->type == M_LIMIT) roundel(x, 21, 10, m->value);
-        else if (m->type == M_SIGNAL) { rect(x - 1, 14, 2, 25, RGB(INK)); circle(x, 15, 5, m->clear ? RGB(GREEN) : RGB(RED)); }
-        else if (m->type == M_WHISTLE) { rect(x - 6, 15, 12, 12, RGB(BRASS)); text(SMALL, x, 14, CENTER, RGB(INK), "W"); rect(x - .5f, 27, 1, 12, RGB(INK)); }
-        else { rrect(x - 26, 34, 28, 9, 3, m->value || !i ? RGB(TEAL) : RGB(0xA9A084)); float w = text_width(SMALL, STATIONS[m->station].name), tx = x - w / 2; if (tx < 10) tx = 10; if (tx + w > 310) tx = 310 - w; text(SMALL, tx, 42, LEFT, RGB(INK), "%s", STATIONS[m->station].name); }
+        if (m->type == M_CRANE || m->type == M_SITE) { if (m->done) continue; rect(x - .5f, 22, 1.5f, 25, RGB(INK)); if (m->type == M_SITE) tri2(x + 1, 22, x + 1, 33, x + 12, 27.5f, RGB(RED)); else { line(x, 34, x + 13, 21, 3, RGB(BRASS)); line(x + 13, 21, x + 13, 30, 1, RGB(INK)); circle(x + 13, 31, 2, RGB(RED)); } continue; }
+        if (m->type == M_LIMIT) roundel(x, 31, 9.5f, m->value);
+        else if (m->type == M_SIGNAL) { rect(x - 1, 14, 2, 33, RGB(INK)); circle(x, 14, 5.5f, m->clear ? RGB(GREEN) : RGB(RED)); }
+        else if (m->type == M_WHISTLE) { rect(x - 6, 22, 12, 13, RGB(BRASS)); text(SMALL, x, 21, CENTER, RGB(INK), "W"); rect(x - .5f, 34, 1, 13, RGB(INK)); }
+        else { rrect(x - 26, 42, 28, 9, 3, m->value || !i ? RGB(TEAL) : RGB(0xA9A084)); float w = text_width(SMALL, STATIONS[m->station].name), tx = x - w / 2; if (tx < 10) tx = 10; if (tx + w > 310) tx = 310 - w; text(SMALL, tx, 54, LEFT, RGB(INK), "%s", STATIONS[m->station].name); }
     }
-    if (thick_fog()) { rrect(14 + 150 * k, 5, 298 - 150 * k, 54, 6, RGBA(0xC9D2D3, 245)); text(SMALL, 200, 24, CENTER, RGB(MUTE), "Fog. A lamp would help"); }
-    float x = 14 + 60 * k; tri2(x + 5, 39.5f, x - 5, 34, x - 5, 45, RGB(RED));
+    if (thick_fog()) { rrect(14 + 150 * k, 9, 298 - 150 * k, 62, 6, RGBA(0xC9D2D3, 245)); text(SMALL, 200, 32, CENTER, RGB(MUTE), "Fog. A lamp would help"); }
+    float x = 14 + 60 * k; tri2(x + 6, 47.5f, x - 6, 41, x - 6, 54, RGB(RED));
+    whole_line();
 }
 static void yard_strip(void) {
-    static const u32 wc[4] = {0xC8483C, 0x3A7FC4, 0xEDB52F, 0x4A9A55}; rrect(4, 4, 312, 92, 6, RGB(PAPER)); float k = 1.32f, x0 = 120;
+    static const u32 wc[4] = {0xC8483C, 0x3A7FC4, 0xEDB52F, 0x4A9A55}; float k = 1.32f, x0 = 120;
     #define PX(s) (x0 + ((s) - YARD0) * k)
     float ry[3] = {78, 50, 22}; int cur = drive_siding(&d); float clr = PX(YARD0 + YARD_CLEAR);
     for (int i = 0; i < 3; i++) { float bx = i == 0 ? PX(YARD0) : PX(YARD0 + P2_AT); u32 c = i == cur ? RGB(TEAL) : RGB(0xA9A084); if (i < 2) line(bx, 22, bx + 20, ry[i], i == cur ? 4 : 2.5f, c); line(i < 2 ? bx + 20 : PX(YARD0), ry[i], PX(YARD0 + YARD_END), ry[i], i == cur ? 4 : 2.5f, c); rect(PX(YARD0 + YARD_END), ry[i] - 6, 3, 12, RGB(RED)); rect(clr, ry[i] - 7, 1, 14, RGB(MUTE)); }
@@ -340,19 +410,19 @@ static void objective(char *o, size_t n) {
 }
 static void quest_card(void) {
     static bool sure; if (briefing) sure = false;
-    char o[64]; objective(o, sizeof o); rect(0, 0, 320, 240, RGB(DARK)); rrect(6, 6, 308, 228, 8, RGB(CREAM)); rrect(14, 13, 72, 20, 6, RGB(QCOL[d.q.type])); text(SMALL, 50, 16, CENTER, RGB(WHITE), "%s", qtype_name(d.q.type));
-    text(SMALL, 304, 16, RIGHT, RGB(MUTE), "%s, %s", ENGINES[d.engine].name, LINES[d.q.line].name); text(TITLE, 14, 36, LEFT, RGB(INK), "%s", quest_title(&d.q)); rect(14, 63, 292, 1.5f, RGB(BRASS));
-    text_wrap(BODY, 14, 68, 292, 18, RGB(INK), quest_story(&d.q)); rrect(14, 108, 292, 24, 5, RGB(PAPER)); tri2(21, 114, 21, 126, 29, 120, RGB(RED)); text(BODY, 36, 110, LEFT, RGB(INK), "%s", o);
-    int left = d.par - d.time; text(SMALL, 14, 138, LEFT, RGB(MUTE), left >= 0 ? "Time in hand %d:%02d" : "Running late by %d:%02d", abs(left) / 60, abs(left) % 60); const char *hp = quest_helps(&g, d.q.type); if (hp) text(SMALL, 306, 138, RIGHT, RGB(TEAL), "Helps unlock %s", hp);
-    int need = kit_for(d.q.weather); if (need && d.kit != need && !d.shunt) text(SMALL, 14, 153, LEFT, RGB(RED), "%s ahead, and nothing fitted for it!", weather_name(d.q.weather)); else text(SMALL, 14, 153, LEFT, RGB(MUTE), "Score 70 or more for a First Rate Engine.");
+    char o[64]; objective(o, sizeof o); rect(0, 0, 320, 240, RGB(WOODC)); for (int i = 1; i < 6; i++) rect(0, i * 40, 320, 1, RGB(0x35241A)); lined(6, 14, 308, 222, 78, 18); bull_clip(160, 14, 1.2f); rrect(14, 21, 72, 20, 6, RGB(QCOL[d.q.type])); text(SMALL, 50, 24, CENTER, RGB(WHITE), "%s", qtype_name(d.q.type));
+    text(SMALL, 304, 24, RIGHT, RGB(MUTE), "%s", ENGINES[d.engine].name); text(TITLE, 14, 41, LEFT, RGB(INK), "%s", quest_title(&d.q));
+    text_wrap(BODY, 14, 75, 292, 18, RGB(INK), quest_story(&d.q)); rrect(12, 113, 296, 20, 4, RGB(0xF7E3A6)); tri2(19, 117, 19, 129, 27, 123, RGB(RED)); text(BODY, 34, 111, LEFT, RGB(INK), "%s", o);
+    int left = d.par - d.time; text(SMALL, 14, 134, LEFT, RGB(MUTE), left >= 0 ? "Time in hand %d:%02d" : "Running late by %d:%02d", abs(left) / 60, abs(left) % 60); const char *hp = quest_helps(&g, d.q.type); if (hp) text(SMALL, 306, 134, RIGHT, RGB(TEAL), "Helps unlock %s", hp);
+    int need = kit_for(d.q.weather); if (need && d.kit != need && !d.shunt) text(SMALL, 14, 152, LEFT, RGB(RED), "%s ahead, and nothing fitted for it!", weather_name(d.q.weather)); else text(SMALL, 14, 152, LEFT, RGB(MUTE), "Score 70 or more for a First Rate Engine.");
     if (sure) { // Stopping costs nothing. The buttons swap sides, so a double tap keeps you driving.
-        rect(8, 134, 304, 38, RGB(CREAM)); text(BODY, 160, 136, CENTER, RGB(INK), "Stop this job for now?"); text(SMALL, 160, 155, CENTER, RGB(MUTE), "It will wait for you to have another go.");
-        if (button(14, 176, 108, 42, "Stop", RGB(RED), true)) { sure = paused = false; sc = SC_ISLAND; tab = T_QUESTS; }
-        if (button(130, 176, 176, 42, "Keep driving", RGB(TEAL), true) || kDown & KEY_A) sure = paused = false;
+        rect(8, 134, 304, 44, RGB(0xFBF5E4)); text(BODY, 160, 139, CENTER, RGB(INK), "Stop this job for now?"); text(SMALL, 160, 159, CENTER, RGB(MUTE), "It will wait for you to have another go.");
+        if (button(14, 184, 108, 42, "Stop", RGB(RED), true)) { sure = paused = false; sc = SC_ISLAND; tab = T_QUESTS; }
+        if (button(130, 184, 176, 42, "Keep driving", RGB(TEAL), true) || kDown & KEY_A) sure = paused = false;
         return;
     }
-    if (button(14, 176, briefing ? 292 : 176, 42, briefing ? "Start the job" : "Carry on", RGB(TEAL), true) || (kDown & KEY_A)) paused = briefing = false;
-    if (!briefing && button(198, 176, 108, 42, "Stop...", RGB(0x35545C), true)) sure = true;
+    if (button(14, 184, briefing ? 292 : 176, 42, briefing ? "Start the job" : "Carry on", RGB(TEAL), true) || (kDown & KEY_A)) paused = briefing = false;
+    if (!briefing && button(198, 184, 108, 42, "Stop...", RGB(0x35545C), true)) sure = true;
 }
 // The crane from behind: what you see here is what the hook does.
 static void crane_view(void) {
@@ -388,18 +458,23 @@ static void bottom_crane(float dt) {
     if (d.load >= 0 && load < 0) snd_play(S_CLANK, .8f, 1.2f); if (d.bumped) snd_play(S_CLANK, 1, .7f); if (d.stray[0].on + d.stray[1].on > on) snd_play(S_BELL, .9f, 1.2f);
 }
 static void bottom_drive(float dt) {
-    rect(0, 0, 320, 240, RGB(DARK)); int y = d.shunt ? 117 : 81, h = 237 - y; 
+    static float bk; if (d.time < .02f) { bk = d.brake; mapOpen = d.shunt; mapAmt = mapOpen; } // the yard is all about the map, so it starts open
     if (kDown & KEY_START) { paused = !paused; briefing = false; }
     if (d.rescue && d.stage == R_LIFT) { bottom_crane(dt); return; }
     if (paused) { quest_card(); snd_whistle(false); return; }
-    if (d.shunt) yard_strip(); else route_strip();
-    char ob[64]; objective(ob, sizeof ob); int oy = y - 19; bool qp = pressing(6, oy, 222, 17), bk2 = pressing(232, oy, 82, 17);
-    rrect(6, oy, 222, 17, 5, qp ? RGB(PAPER) : RGB(CREAM)); tri2(12, oy + 4, 12, oy + 13, 18, oy + 8.5f, RGB(RED)); text(SMALL, 23, oy + 1, LEFT, RGB(INK), "%s", ob); circle(219, oy + 8.5f, 6, RGB(INK)); text(SMALL, 219, oy + 1, CENTER, RGB(CREAM), "?");
-    rrect(232, oy, 82, 17, 5, bk2 ? RGB(BRASS) : RGB(0x35545C)); text(SMALL, 273, oy + 1, CENTER, bk2 ? RGB(INK) : RGB(WHITE), "Look back");
-    if (hit(6, oy, 222, 17)) { paused = true; return; }
-    d.regulator = lever(6, y, 58, h, d.regulator, "Regulator", RGB(RED));
-    static float bk; if (d.time < .02f) bk = d.brake;
-    bk = lever(70, y, 58, h, bk, "Brake", RGB(TEAL)); 
+    if (kDown & KEY_SELECT && !d.shunt) { mapOpen = !mapOpen; snd_play(S_CLICK, .5f, .8f); }
+    mapAmt += mapOpen ? dt * 6 : -dt * 6; mapAmt = mapAmt < 0 ? 0 : mapAmt > 1 ? 1 : mapAmt;
+    int y = 66 + (int)(52 * mapAmt), h = 236 - y; bool folded = mapAmt == 0, spread = mapAmt == 1;
+    rect(0, 0, 320, 240, RGB(WOODC)); for (int i = 1; i < 6; i++) { rect(0, i * 40, 320, 1, RGB(0x35241A)); rect(0, i * 40 + 1, 320, 1, RGB(0x5E4432)); for (int j = 0; j < 3; j++) rect((i * 97 + j * 131) % 250, i * 40 - 11 - j * 9, 60, 1, RGBA(0x2A1B12, 90)); }
+    // The job card. With the map open it is tucked underneath, with its bottom line showing.
+    char ob[64]; objective(ob, sizeof ob); bool tapped;
+    if (folded) { lined(118, 14, 194, 46, 31, 14); text_wrap(SMALL, 126, 18, 180, 14, RGB(INK), ob); text(SMALL, 306, 45, RIGHT, RGB(MUTE), "%s", ENGINES[d.engine].name); bull_clip(215, 14, .6f); tapped = hit(114, 2, 202, 60); }
+    else { lined(12, 60, 296, 55, 53, 14); tri2(19, 103, 19, 111, 25, 107, RGB(RED)); text(SMALL, 30, 100, LEFT, RGB(INK), "%s", ob); text(SMALL, 302, 100, RIGHT, RGB(MUTE), "Job"); tapped = spread && hit(8, 98, 304, 18); }
+    map_paper(mapAmt); if (spread) { if (d.shunt) yard_strip(); else route_strip(); }
+    if (tapped) { paused = true; snd_whistle(false); snd_play(S_CLICK, .5f, 1); return; }
+    if ((folded && hit(4, 2, 108, 60)) || (spread && hit(4, 4, 312, 93) && !(d.shunt && tp.x0 < 112 && tp.y0 > 42 && tp.y0 < 84))) { mapOpen = !mapOpen; snd_play(S_CLICK, .5f, .8f); }
+    d.regulator = regulator_lever(4, y, 68, h, d.regulator); int hh = (h - 4) / 2;
+    bk = brake_valve(76, y, 98, hh, bk);
     if (kDown & KEY_DUP) d.regulator = fminf(1, d.regulator + .1f);
     if (kDown & KEY_DDOWN) d.regulator = fmaxf(0, d.regulator - .1f);
     // B is a gentle service brake while held; the lever can go further in an emergency.
@@ -407,22 +482,25 @@ static void bottom_drive(float dt) {
     if (d.regulator > .02f && !(kHeld & KEY_B) && kDown & KEY_DUP) bk = 0;
     d.brake = bk;
     if (d.regulator > .15f && d.brake > .4f && fabsf(d.v) < .1f && d.msgT <= 0 && d.boarding < 0) { snprintf(d.msg, sizeof d.msg, "Let the brake off!"); d.msgT = 1; }
-    static const char *const rn[3] = {"Fwd", "Mid", "Back"}; text(SMALL, 162, y, CENTER, RGB(PAPER), "Reverser"); int rh = (h - 18) / 3; bool still = fabsf(d.v) < .3f;
+    bool still = fabsf(d.v) < .3f;
     if (kDown & KEY_DRIGHT && still) d.reverser = d.reverser < 1 ? d.reverser + 1 : 1;
     if (kDown & KEY_DLEFT && still) d.reverser = d.reverser > -1 ? d.reverser - 1 : -1;
-    for (int i = 0; i < 3; i++) if (button(136, y + 17 + i * rh, 52, rh - 4, rn[i], d.reverser == 1 - i ? RGB(BRASS) : RGB(0x35545C), true)) { if (still) d.reverser = 1 - i; else { snprintf(d.msg, sizeof d.msg, "Stop before moving the reverser"); d.msgT = 3; } }
-    int bx = 196, bw = 118, n = d.shunt ? 4 : 3, bh = h / n;
-    if (button(bx, y + 2, d.shunt ? 57 : bw, bh - 6, d.shunt ? "Coal" : "Shovel coal  (Y)", RGB(0x5A4A40), true) || kDown & KEY_Y) { if (d.shovel <= 0) snd_play(S_COAL, .7f, 1); drive_shovel(&d); }
-    int iy = d.shunt ? y + 2 : y + 2 + bh, ix = d.shunt ? bx + 61 : bx; button(ix, iy, d.shunt ? 57 : bw, bh - 6, d.shunt ? "Water" : "Hold for water  (X)", RGB(0x2F7FA0), true); d.injector = pressing(ix, iy, d.shunt ? 57 : bw, bh - 6) || kHeld & KEY_X;
+    int gear = reverser_lever(76, y + hh + 4, 98, hh, d.reverser);
+    if (gear != d.reverser) { if (still) { d.reverser = gear; snd_play(S_CLANK, .4f, 1.5f); } else if (d.msgT <= 0) { snprintf(d.msg, sizeof d.msg, "Stop before moving the reverser"); d.msgT = 3; } }
+    // Fire and water: a gauge each, and the button that tops it up.
+    int bx = 178, bw = 98, n = d.shunt ? 4 : 2, bh = h / n; float gr = fminf(20, bh / 2.f - 5); int fx = bx + 2 * gr + 9, fw = bw - 2 * gr - 9; plate(bx, y, bw, bh * 2 - (d.shunt ? 2 : 0));
+    level_gauge(bx + gr + 5, y + bh / 2.f, gr, d.fire, .35f, true); level_gauge(bx + gr + 5, y + bh * 1.5f - 1, gr, d.water, .25f, false);
+    if (feed(fx, y + 4, fw - 4, bh - 9, "+ Coal", "(Y)", RGB(0x7A4A32), d.fire < .35f) || kDown & KEY_Y) { if (d.shovel <= 0) snd_play(S_COAL, .7f, 1); drive_shovel(&d); }
+    feed(fx, y + bh + 2, fw - 4, bh - 9, "+ Water", "(X)", RGB(0x2F7FA0), d.water < .25f); d.injector = pressing(fx, y + bh + 2, fw - 4, bh - 9) || kHeld & KEY_X;
     if (opt.fireman) { if (d.fire < .65f) drive_shovel(&d); if (d.water < .5f) d.injector = true; } // the helper keeps steam up
-    int wy = d.shunt ? y + 2 + bh : y + 2 + bh * 2; button(bx, wy, bw, bh - 6, "Whistle  (A)", RGB(BRASS), true); d.whistle = pressing(bx, wy, bw, bh - 6) || kHeld & KEY_A; snd_whistle(d.whistle);
+    d.whistle = whistle_cord(278, y, 40, h); snd_whistle(d.whistle);
     if (d.shunt) {
-        int ky = y + 2 + bh * 2; if (button(bx, ky, 30, bh - 6, "-", RGB(INK), d.keep > 0)) d.keep--;
-        if (button(bx + 88, ky, 30, bh - 6, "+", RGB(INK), d.keep < d.coupled)) d.keep++;
-        text(SMALL, bx + 59, ky + bh / 2 - 9, CENTER, RGB(PAPER), "keep %d", d.keep);
-        if (button(bx, ky + bh, bw, bh - 6, "Uncouple rest", RGB(RED), d.coupled > d.keep) || kDown & KEY_SELECT) { int c = d.coupled; drive_uncouple(&d); if (d.coupled != c) snd_play(S_CLANK, .8f, 1); }
+        int ky = y + 1 + bh * 2; if (button(bx, ky, 30, bh - 6, "-", RGB(INK), d.keep > 0)) d.keep--;
+        if (button(bx + 68, ky, 30, bh - 6, "+", RGB(INK), d.keep < d.coupled)) d.keep++;
+        text(SMALL, bx + 49, ky + bh / 2 - 9, CENTER, RGB(PAPER), "keep %d", d.keep);
+        if (button(bx, ky + bh, bw, bh - 6, "Uncouple", RGB(RED), d.coupled > d.keep) || kDown & KEY_SELECT) { int c = d.coupled; drive_uncouple(&d); if (d.coupled != c) snd_play(S_CLANK, .8f, 1); }
     }
-    static float side = -1; bool l = kHeld & KEY_L, r = kHeld & KEY_R, turn = (l && r) || bk2; if (l != r) side = l ? -1 : 1;
+    static float side = -1; bool l = kHeld & KEY_L, r = kHeld & KEY_R, turn = l && r; if (l != r) side = l ? -1 : 1;
     float want = turn || (l || r) ? side : 0; back += ((turn ? 1 : 0) - back) * fminf(1, dt * 8); if (fabsf(back - turn) < .01f) back = turn; look += (want - look) * fminf(1, dt * 9); if (fabsf(look - want) < .01f) look = want;
     float pw = stick_x * .7f; pan += (pw - pan) * fminf(1, dt * 7);
     Rescue stage = d.stage; int puffs = d.puffs, coupled = d.coupled, board = d.boarding; float worst = 0; for (int i = 0; i < N_FAULTS; i++) if (i != F_SPEED) worst += d.fault[i];
@@ -536,7 +614,7 @@ static const char *const HELP[5][2] = {
     {"Welcome aboard!", "The Merrow Island Railway is yours to manage. Run the lines, look after the track, and send me a good report every Friday.\n\nDame Odette Plume, Director"},
     {"First Rate Engines", "Engines grow less useful as they work. Each engine has its own job. Drive it and score 70 or more: it becomes a First Rate Engine and works at a full 100%. First Rate Engines and finished jobs bring new engines and lines."},
     {"Running the lines", "Give each engine a line and the work that suits it. Clean, oil and paint them in the roundhouse. In snow fit a plough, in fog a lamp, and brushes for fallen leaves."},
-    {"In the cab", "Open the regulator to go, use the brake to stop. Shovel coal for steam and add water before it runs low. Hold L or R to look out, or both to look back."},
+    {"In the cab", "Open the regulator to go, use the brake to stop. Shovel coal for steam and add water before it runs low. Pull the cord to whistle. Hold L or R to look out, or both to look back."},
     {"Driving well", "Obey the round speed signs and stop at red signals. Whistle at yellow W boards, before each crossing. Stop level with the chequered marker. Be gentle!"},
 };
 static void intro(void) {
