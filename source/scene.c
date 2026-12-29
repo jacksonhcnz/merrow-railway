@@ -390,8 +390,73 @@ static void drifts(const Drive *d, float cab) {
         for (int k = 0; k < 7; k++) { float s0 = q->s + k * DRIFT_LEN / 7, s1 = s0 + DRIFT_LEN / 7; if (d->s > s1) continue; static const float H[8] = {.05f, .7f, 1.15f, 1.3f, 1.2f, 1.25f, .7f, .05f}, X[6] = {-5.5f, -3.2f, -1.2f, 1.0f, 3.0f, 5.5f}, Y[6] = {-.3f, .75f, 1, .92f, .7f, -.3f}; Fr f = frame(s0), g = frame(s1); if (k == 0) for (int j = 0; j < 5; j++) quad(at(&f, 0, X[j], -.2f), at(&f, 0, X[j + 1], -.2f), at(&f, 0, X[j + 1], Y[j + 1] * H[k]), at(&f, 0, X[j], Y[j] * H[k]), 0xD5E2EC);
             for (int j = 0; j < 5; j++) quad(at(&f, 0, X[j], Y[j] * H[k]), at(&f, 0, X[j + 1], Y[j + 1] * H[k]), at(&g, 0, X[j + 1], Y[j + 1] * H[k + 1]), at(&g, 0, X[j], Y[j] * H[k + 1]), (j + k) & 1 ? 0xFFFFFF : 0xE6EEF5); } }
 }
+// An engine we have not met yet stands in shadow with a dashed line sewn round its edge. The outline is traced once
+// from where the roundhouse camera rests and kept as a flat shape facing it.
+#define SH_W 220
+#define SH_H 130
+#define SH_CELL .06f
+#define SH_PTS 110
+typedef struct { V3 p[SH_PTS]; int n; } Shadow;
+static float cross2(const float *a, const float *b, const float *c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
+static void shadow_trace(Shadow *h, const Fr *m, int e) {
+    static uint8_t raw[SH_H][SH_W], cell[SH_H][SH_W]; static int16_t path[4000][2]; static uint8_t keep[4000];
+    memset(raw, 0, sizeof raw); memset(cell, 0, sizeof cell); N = 0; engine_model(m, e, 0, 0, 0, 0, 0, 0);
+    // The picture plane: faces the eye, through the middle of the engine. Everything here is measured from the eye.
+    V3 c = at(m, 0, 0, 1.8f); c.x -= E.x; c.y -= E.y; c.z -= E.z; float D0 = sqrtf(c.x * c.x + c.y * c.y + c.z * c.z), g = sqrtf(c.x * c.x + c.z * c.z);
+    V3 w = {c.x / D0, c.y / D0, c.z / D0}, r = {c.z / g, 0, -c.x / g}, u = {-w.y * w.x * D0 / g, g / D0, -w.y * w.z * D0 / g};
+    for (int i = 0; i + 2 < N; i += 3) {
+        float q[3][2], x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+        for (int k = 0; k < 3; k++) { const Vert *v = &O[i + k]; float z = D0 / (v->x * w.x + v->y * w.y + v->z * w.z);
+            float *a = q[k]; a[0] = (v->x * r.x + v->z * r.z) * z / SH_CELL + SH_W / 2; a[1] = (v->x * u.x + v->y * u.y + v->z * u.z) * z / SH_CELL + SH_H / 2;
+            x0 = fminf(x0, a[0]); x1 = fmaxf(x1, a[0]); y0 = fminf(y0, a[1]); y1 = fmaxf(y1, a[1]); }
+        for (int y = y0 < 3 ? 3 : (int)y0; y <= y1 && y < SH_H - 3; y++) for (int x = x0 < 3 ? 3 : (int)x0; x <= x1 && x < SH_W - 3; x++) {
+            float o[2] = {x + .5f, y + .5f}, a = cross2(q[0], q[1], o), b = cross2(q[1], q[2], o), d = cross2(q[2], q[0], o);
+            if ((a >= 0 && b >= 0 && d >= 0) || (a <= 0 && b <= 0 && d <= 0)) raw[y][x] = 1; }
+    }
+    // Grow it a little, which closes hairline gaps, then walk round the outside keeping the shape on the left.
+    for (int y = 2; y < SH_H - 2; y++) for (int x = 2; x < SH_W - 2; x++) if (raw[y][x]) for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) if (i * i + j * j < 6) cell[y + j][x + i] = 1;
+    int sx = -1, sy = 0; for (int y = 0; y < SH_H && sx < 0; y++) for (int x = 0; x < SH_W; x++) if (cell[y][x]) { sx = x; sy = y; break; }
+    N = 0; h->n = 0; if (sx < 0) return;
+    static const int8_t DX[4] = {1, 0, -1, 0}, DY[4] = {0, 1, 0, -1}, LX[4] = {0, -1, -1, 0}, LY[4] = {0, 0, -1, -1};
+    int x = sx, y = sy, dir = 0, n = 0;
+    do { path[n][0] = x; path[n][1] = y; n++; x += DX[dir]; y += DY[dir];
+        int rt = (dir + 3) & 3; // LX, LY: the cell to the left of an edge leaving this corner
+        if (cell[y + LY[rt]][x + LX[rt]]) dir = rt; else if (!cell[y + LY[dir]][x + LX[dir]]) dir = (dir + 1) & 3;
+    } while ((x != sx || y != sy) && n < 4000);
+    // Straighten the staircase: keep only the corners that stray from a line between their neighbours.
+    int far_ = 0, best = 0; for (int i = 0; i < n; i++) { int dx = path[i][0] - sx, dy = path[i][1] - sy; if (dx * dx + dy * dy > best) { best = dx * dx + dy * dy; far_ = i; } }
+    for (float eps = 1.1f;; eps *= 1.3f) {
+        memset(keep, 0, n); keep[0] = keep[far_] = 1; int st[64][2], top = 0, count = 2; st[top][0] = 0; st[top++][1] = far_; st[top][0] = far_; st[top++][1] = n;
+        while (top) { top--; int a = st[top][0], b = st[top][1], at_ = -1; float A[2] = {path[a][0], path[a][1]}, B[2] = {path[b % n][0], path[b % n][1]}, len = hypotf(B[0] - A[0], B[1] - A[1]), most = eps; if (len < .01f) continue;
+            for (int i = a + 1; i < b; i++) { float P[2] = {path[i][0], path[i][1]}, d = fabsf(cross2(A, B, P)) / len; if (d > most) { most = d; at_ = i; } }
+            if (at_ >= 0 && top < 62) { keep[at_] = 1; count++; st[top][0] = a; st[top++][1] = at_; st[top][0] = at_; st[top++][1] = b; } }
+        if (count <= SH_PTS) break;
+    }
+    float low = 0; for (int i = 0; i < n; i++) if (keep[i]) { float a = (path[i][0] - SH_W / 2) * SH_CELL, b = (path[i][1] - SH_H / 2) * SH_CELL;
+        V3 v = {c.x + r.x * a + u.x * b, c.y + u.y * b, c.z + r.z * a + u.z * b}; h->p[h->n++] = v; if (v.y < low) low = v.y; }
+    // Slide it towards the eye until its feet are on the floor: from here it looks just the same.
+    float k = (.1f - E.y) / low; if (k < 1) for (int i = 0; i < h->n; i++) { h->p[i].x *= k; h->p[i].y *= k; h->p[i].z *= k; }
+    for (int i = 0; i < h->n; i++) { h->p[i].x += E.x; h->p[i].y += E.y; h->p[i].z += E.z; }
+}
+static void shadow_engine(const Fr *m, int e) { // the engine itself, with only a hint of its shape
+    int from = N; engine_model(m, e, 0x9AA0A4, 0x8A9094, 0x787E82, 0, 0, 0);
+    for (int i = from; i < N; i++) { Vert *v = &O[i]; float l = (v->r + v->g + v->b) / 480.f; uint32_t c = mix(0x141E25, 0x35454F, l); v->r = c >> 16; v->g = c >> 8; v->b = c; }
+}
+static void shadow_draw(const Shadow *h, int al) {
+    float all = 0; for (int i = 0; i < h->n; i++) { V3 p = h->p[i], q = h->p[(i + 1) % h->n]; all += sqrtf((q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y) + (q.z - p.z) * (q.z - p.z)); }
+    float step = all / roundf(all / .72f), on = step * .6f, run = 0, W = .055f;
+    for (int i = 0; i < h->n; i++) { V3 p = h->p[i], q = h->p[(i + 1) % h->n]; float x = q.x - p.x, y = q.y - p.y, z = q.z - p.z, len = sqrtf(x * x + y * y + z * z); if (len < .001f) continue; x /= len; y /= len; z /= len;
+        V3 e = {E.x - p.x, E.y - p.y, E.z - p.z}, s = {y * e.z - z * e.y, z * e.x - x * e.z, x * e.y - y * e.x}; float l = W / sqrtf(s.x * s.x + s.y * s.y + s.z * s.z), f = .004f; s.x *= l; s.y *= l; s.z *= l;
+        for (float t = 0; t < len;) { float ph = fmodf(run + t, step), to; if (step - ph < .001f) { t += .002f; continue; } if (ph >= on) { t += step - ph; continue; } to = fminf(len, t + on - ph) + .0005f;
+            float t0 = t - (t == 0 ? W * .6f : 0), t1 = to + (to > len ? W * .6f : 0); V3 b = {p.x + x * t0 + e.x * f, p.y + y * t0 + e.y * f, p.z + z * t0 + e.z * f}, d = {p.x + x * t1 + e.x * f, p.y + y * t1 + e.y * f, p.z + z * t1 + e.z * f};
+            quadA((V3){b.x - s.x, b.y - s.y, b.z - s.z}, (V3){b.x + s.x, b.y + s.y, b.z + s.z}, (V3){d.x + s.x, d.y + s.y, d.z + s.z}, (V3){d.x - s.x, d.y - s.y, d.z - s.z}, 0xFFF3D6, al, false); t = to; }
+        run += len; }
+}
 int scene_round(Vert *out, int max, const Game *g, int sel, float outx, float turn, float t, Camera *cam) {
     O = out; MAXN = max; N = 0; D = NULL; FAR_ = 1e6f; LIT = 1; float k = outx * outx * (3 - 2 * outx);
+    static Shadow shadow[2][N_ENGINES]; // seen from each end of the camera's move
+    for (int v = 0; v < 2; v++) for (int i = 0; i < N_ENGINES; i++) if (!g->eng[i].owned && !shadow[v][i].n) { E = v ? (V3){0, 4.9f, -10.8f} : (V3){0, 11.5f, -13.5f}; float a = (i - 3.5f) * .29f; Fr f = {{0, 0, 0}, sinf(a), cosf(a), 0}, m = {at(&f, 19.5f, 0, .08f), -f.fx, -f.fz, 0}; shadow_trace(&shadow[v][i], &m, i); }
+    N = 0;
     // The camera leans in when an engine is on the turntable.
     E = (V3){0, 11.5f - 6.6f * k, -13.5f + 2.7f * k}; cam->yaw = 0; cam->pitch = -.33f + .04f * k; cam->sky = 0;
     for (int i = 0; i < 24; i++) { float a = i * .2618f, b = a + .2618f; tri((V3){0, -.06f, 0}, (V3){sinf(a) * 40, -.06f, cosf(a) * 40}, (V3){sinf(b) * 40, -.06f, cosf(b) * 40}, 0xA79B86); quad((V3){sinf(a) * 8.6f, -.02f, cosf(a) * 8.6f}, (V3){sinf(b) * 8.6f, -.02f, cosf(b) * 8.6f}, (V3){sinf(b) * 9.3f, .02f, cosf(b) * 9.3f}, (V3){sinf(a) * 9.3f, .02f, cosf(a) * 9.3f}, 0xC9BDA4); tri((V3){0, -.03f, 0}, (V3){sinf(a) * 8.6f, -.03f, cosf(a) * 8.6f}, (V3){sinf(b) * 8.6f, -.03f, cosf(b) * 8.6f}, i & 1 ? 0x5F5A53 : 0x656058); }
@@ -407,13 +472,15 @@ int scene_round(Vert *out, int max, const Game *g, int sel, float outx, float tu
         if (i == sel && own) continue;
         Fr m = {at(&f, 19.5f, 0, .08f), -f.fx, -f.fz, 0};
         if (own) engine_model(&m, i, engine_paint(g, i, 0), engine_paint(g, i, 1), engine_paint(g, i, 2), 0, g->eng[i].kit, 1 - g->care[i].clean / 100);
-        else { engine_model(&m, i, 0x3C4A50, 0x34424A, 0x303C42, 0, 0, 0); Fr n = {at(&f, 14.4f, 0, 0), f.fx, f.fz, 0}; box(&n, 0, .15f, -.9f, .9f, .7f, 1.9f, 0xF1E4C6); box(&n, -.05f, 0, -.32f, .32f, .9f, 1.4f, 0xD9A441); for (int j = -1; j <= 1; j += 2) box(&n, -.05f, 0, j * .22f - .06f, j * .22f + .06f, 1.4f, 1.65f, 0x8A857E); box(&n, -.05f, 0, -.28f, .28f, 1.62f, 1.74f, 0x8A857E); box(&n, 0, .15f, -.1f, .1f, 0, .7f, 0x6E5541); }
+        else shadow_engine(&m, i);
     }
     if (sel >= 0 && g->eng[sel].owned) { // rolling out of its stall, then turning for a good look
         float a = (sel - 3.5f) * .29f, r = 19.5f * (1 - k), h = a + 3.14159f; float y = k >= .999f ? turn : h; if (k > .6f) { float u = (k - .6f) / .4f, df = remainderf(turn - h, 6.28318f); y = h + df * u; }
         Fr m = {{sinf(a) * r, .12f, cosf(a) * r}, sinf(y), cosf(y), 0}; engine_model(&m, sel, engine_paint(g, sel, 0), engine_paint(g, sel, 1), engine_paint(g, sel, 2), -r / .7f, g->eng[sel].kit, 1 - g->care[sel].clean / 100);
         if (g->care[sel].clean > 95) for (int i = 0; i < 6; i++) { float q = fmodf(t * .7f + i * .37f, 1), z = .28f * sinf(q * 3.1416f); V3 p = at(&m, hf(i + (int)(t * .7f + i * .37f) * 7) * 6 - 3, -1.35f, 1.2f + hf(i * 3 + (int)(t * .7f + i * .37f)) * 1.6f); quad((V3){p.x - z, p.y, p.z - .3f}, (V3){p.x, p.y + z * .25f, p.z - .3f}, (V3){p.x + z, p.y, p.z - .3f}, (V3){p.x, p.y - z * .25f, p.z - .3f}, 0xFFFFFF); quad((V3){p.x, p.y - z, p.z - .3f}, (V3){p.x + z * .25f, p.y, p.z - .3f}, (V3){p.x, p.y + z, p.z - .3f}, (V3){p.x - z * .25f, p.y, p.z - .3f}, 0xFFFFFF); }
     }
+    int al = (fabsf(k - .5f) * 2 - .7f) / .3f * 255; // the line only fits from either end, so it fades while the camera moves
+    if (al > 0) for (int i = 0; i < N_ENGINES; i++) if (!g->eng[i].owned) shadow_draw(&shadow[k > .5f][i], al);
     return N;
 }
 int scene_build(Vert *out, int max, const Drive *d, float look, float back, float pan, float t, Camera *cam) {

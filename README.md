@@ -13,7 +13,8 @@ you need `sdmc:/3ds/dspfirm.cdc` (dump it once with the DSP1 homebrew app);
 without it the game is silent.
 
 The main menu has three save slots, kept in `/3ds/merrow-railway/`. A save from
-version 0.1.0 becomes slot 1, and older saves are brought up to date when loaded. The gear opens the options: music, sounds, and a
+version 0.1.0 becomes slot 1, and older saves are brought up to date when loaded. The version number is beside the gear.
+The gear opens the options: music, sounds, and a
 helper who looks after the coal and water for you.
 
 ## In the cab
@@ -59,6 +60,8 @@ Weather also visits whole lines for a day, with a day's warning on the Lines tab
 unless one has the right fitting. On a fine day a fitting is just extra weight.
 
 ## Roundhouse
+
+Engines you have not met yet wait in their stalls as shadows with a dashed outline.
 The Engines tab shows every engine in its stall. Tap one to bring it out on the turntable, then clean it,
 oil it or paint its body, trim and wheels.
 

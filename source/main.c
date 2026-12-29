@@ -551,6 +551,7 @@ static void menu(void) {
         else if (button(166, 128, 126, 42, "No, keep it  (B)", RGB(TEAL), true) || kDown & KEY_B) asking = -1;
         return;
     }
+    text(SMALL, 268, 13, RIGHT, RGB(0xA9C0C0), "v" GAME_VERSION);
     bool gp = pressing(276, 2, 42, 38); rrect(280, 5 + gp, 34, 32, 7, RGB(0x2A505C)); gear(297, 21 + gp, 8, RGB(CREAM), RGB(0x2A505C));
     if (hit(276, 2, 42, 38) || kDown & KEY_X) { snd_play(S_CLICK, .5f, 1); optBack = SC_TITLE; sc = SC_OPTIONS; return; }
     if (kDown & KEY_DUP) menuSel = (menuSel + N_SLOTS - 1) % N_SLOTS;
@@ -582,7 +583,7 @@ static bool volume_row(int y, const char *name, uint8_t *v) {
     return ch;
 }
 static void options(void) {
-    panel(); header("Options", NULL); static Options was; static bool open; if (!open) { was = opt; open = true; }
+    panel(); header("Options", "Version " GAME_VERSION); static Options was; static bool open; if (!open) { was = opt; open = true; }
     if (volume_row(42, "Music", &opt.music)) snd_volume();
     if (volume_row(80, "Sounds", &opt.sfx)) snd_play(S_BELL, .6f, 1);
     text(BODY, 14, 122, LEFT, RGB(INK), "Coal and water"); static const char *const n[2] = {"I'll do it", "Helper does it"};
