@@ -2,7 +2,7 @@
 
 A railway management and engine-driving game for the Nintendo 3DS (homebrew).
 Run the island's lines, look after the track, and take tired engines out on
-quests to make them **First Rate Engines** that work at 100%.
+jobs to make them **First Rate Engines** that work at 100%.
 
 The island, engines, characters, art and music are all original to this project.
 
@@ -29,14 +29,17 @@ helper who looks after the coal and water for you.
 | L + R together | Look back along the train (or hold "Look back" on the touch screen) |
 | Circle Pad | Turn your head |
 | SELECT | Uncouple (shunting) |
-| START | Quest card and pause (or tap the objective line) |
+| START | Job card and pause (or tap the objective line) |
 
 Every stretch of line has its own tunnels, bridges and level crossings, always in the same
 places. Whistle at the yellow W board before a crossing. Some bridges have a lower speed limit.
 The strip at the top of the touch screen shows what is coming: brown for a tunnel, blue for a
 bridge, a red cross for a crossing.
 
-## Quests
+## Jobs
+Every engine has its own job, and gets a new one the morning after it is done. A job that is stopped or goes
+badly waits for another go.
+
 Passenger, cargo, shunting, express and special runs, plus **rescues**: some trucks, coaches or a little
 engine have rolled off into something soft. Fetch Derrick the crane, push him to the red flag, swing the
 hook over, lift each one back on to the rails, then take everyone home. Nobody is ever hurt.
@@ -45,9 +48,9 @@ Crane: D-pad or the touch buttons swing the jib and move the hook. A hooks on. L
 
 ## Milestones
 Engines and lines are not bought. They arrive when enough different engines have been First Rate and
-enough quests of the right kinds are finished (a score of 40 or more counts). The Lines tab and each locked engine show what is
+enough jobs of the right kinds are finished (a score of 40 or more counts). The Lines tab and each locked engine show what is
 left. There is no money: servicing keeps an engine in the workshop for a few hours, and the track gang can
-do three jobs a day (relaying track or building signals).
+do three tasks a day (relaying track or building signals).
 
 ## Weather
 | Weather | Fit this | Without it |
@@ -77,7 +80,7 @@ Browser saves and 3DS saves are not interchangeable.
 ## Code
 | File | What it holds |
 |---|---|
-| `source/core.c` | Lines, engines, track, quests, milestones, weekly report |
+| `source/core.c` | Lines, engines, track, jobs, milestones, weekly report |
 | `source/drive.c` | Engine physics, signals, stations, shunting, scoring |
 | `source/scene.c` | The 3D view, built as triangles |
 | `source/ui.c`, `source/synth.c` | Shared widgets and sound effects |

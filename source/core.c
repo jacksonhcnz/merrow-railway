@@ -4,7 +4,7 @@
 #include <string.h>
 
 #define MAGIC 0x4d525759u
-#define VERSION 3
+#define VERSION 4
 
 const int LIMITS[4] = {20, 35, 50, 65};
 
@@ -103,7 +103,7 @@ static void make_rescue(Game *g, int i, int l, int s) { // somebody needs a hand
     static const Weather wx[4] = {W_CLEAR, W_CLEAR, W_SUNSET, W_RAIN};
     q->weather = wx[rnd(&g->rng) % 4]; q->days = 4 + rnd(&g->rng) % 2;
 }
-static void make_quest(Game *g, int i) {
+static void make_quest(Game *g, int i) { // a new job for engine i
     Quest *q = &g->quest[i];
     memset(q, 0, sizeof *q);
     // Keep the board varied: pick a type that is not already on it.
@@ -121,6 +121,7 @@ static void make_quest(Game *g, int i) {
         for (int k = 0; k < N_QUESTS; k++) if (k != i && g->quest[k].live && g->quest[k].type == t) dup = true;
     } while (dup && ++tries < 24);
     int l; do l = rnd(&g->rng) % N_LINES; while (!g->line[l].owned);
+    if (g->eng[i].line >= 0 && rnd(&g->rng) & 1) l = g->eng[i].line; // often on the line it knows best
     if (t == Q_RESCUE) { make_rescue(g, i, l, rnd(&g->rng) % (LINES[l].stops - 1)); return; }
     q->live = 1; q->type = t; q->line = l; q->story = rnd(&g->rng) % 3; q->seed = rnd(&g->rng) | 1;
     int n = LINES[l].stops - 1, len = n > 3 ? 3 : n, a = n > len ? rnd(&g->rng) % (n - len + 1) : 0;
@@ -146,7 +147,7 @@ int quest_finish(Game *g, int qi, int e, int score) {
         Section *S = &g->line[q->line].sec[rescue_section(q)];
         if (q->type == Q_RESCUE && S->blocked) { S->blocked = 0; if (S->cond < 55) S->cond = 55; news(g, "Derrick has cleared the %s. Hooray!", LINES[q->line].name, ""); }
     } else g->rep = clampf(g->rep - 3, 0, 100);
-    q->live = 0;
+    q->live = score < 40; if (q->live && q->days < 2) q->days = 2; // it waits for another go
     g->care[e].clean = clampf(g->care[e].clean - 8, 0, 100); g->care[e].oil = clampf(g->care[e].oil - 8, 0, 100);
     unlock(g);
     return (int)(en->useful - before + 0.5f);
@@ -181,7 +182,7 @@ static void new_weather(Game *g) {
 
 // ---------------------------------------------------------------- goals
 const char *goal_text(int t) {
-    static const char *const n[N_GOALS] = {"Carry passengers", "Deliver cargo", "Finish quests", "Keep engines First Rate"};
+    static const char *const n[N_GOALS] = {"Carry passengers", "Deliver cargo", "Finish jobs", "Keep engines First Rate"};
     return n[t];
 }
 int goal_value(const Game *g, int i) {
@@ -242,10 +243,8 @@ void game_new(Game *g, uint32_t seed) {
     // The first quest is always a short, sunny one to learn on.
     g->quest[0] = (Quest){.live = 1, .type = Q_PASSENGER, .line = 1, .from = 0, .to = 2, .weather = W_CLEAR,
                           .story = 0, .seed = 77, .days = 9};
-    // Then a rescue, and a snowy run to try the plough on.
+    // The other engine starts with a rescue.
     make_rescue(g, 1, 0, 1); g->quest[1].weather = W_CLEAR;
-    for (int i = 2; i < N_QUESTS; i++) make_quest(g, i);
-    if (g->quest[2].type != Q_SHUNT && g->quest[2].type != Q_RESCUE) { g->quest[2].weather = W_SNOW; g->quest[2].story = 1; }
     news(g, "Welcome to %s Railway!", "Merrow Island", "");
 }
 void game_upgrade(Game *g) {
@@ -257,13 +256,21 @@ void game_upgrade(Game *g) {
         // Nor milestones: what you own stays yours, and First Rate engines count.
         memset(g->done, 0, sizeof g->done); g->earned = 0;
         for (int e = 0; e < N_ENGINES; e++) { g->care[e] = (Care){.clean = 60, .oil = 55}; if (g->eng[e].owned && g->eng[e].firstRate) g->earned |= 1u << e; }
-        make_rescue(g, N_QUESTS - 1, 0, g->rng % 4);
     }
-    // Versions 1 and 2 had money. Counts that were in pounds start afresh.
-    int own = 0; for (int e = 0; e < N_ENGINES; e++) { g->eng[e].carried = 0; own += g->eng[e].owned; }
-    for (int l = 0; l < N_LINES; l++) { g->line[l].today = g->line[l].yesterday = 0; g->line[l].crew = 1; }
-    for (int i = 0; i < 2; i++) { if (g->now.goal[i] == G_FIRST) g->now.target[i] = 1 + own / 3; if (g->last.goal[i] == G_FIRST) g->last.target[i] = 1 + own / 3; }
-    g->jobs = g->unused2 = 0; g->unused = 0; g->last.standing = (int)g->rep; g->version = VERSION;
+    if (g->version < 3) { // Money, until now. Counts that were in pounds start afresh.
+        int own = 0; for (int e = 0; e < N_ENGINES; e++) { g->eng[e].carried = 0; own += g->eng[e].owned; }
+        for (int l = 0; l < N_LINES; l++) { g->line[l].today = g->line[l].yesterday = 0; g->line[l].crew = 1; }
+        for (int i = 0; i < 2; i++) { if (g->now.goal[i] == G_FIRST) g->now.target[i] = 1 + own / 3; if (g->last.goal[i] == G_FIRST) g->last.target[i] = 1 + own / 3; }
+        g->jobs = g->unused2 = 0; g->unused = 0; g->last.standing = (int)g->rep;
+    }
+    // Four jobs that anyone could take are handed out, and every other engine gets a new one.
+    memset(g->quest, 0, sizeof g->quest); int k = 0;
+    for (int e = 0; e < N_ENGINES; e++) if (g->eng[e].owned) {
+        while (k < 4 && !g->shared[k].live) k++;
+        if (k < 4) g->quest[e] = g->shared[k++]; else make_quest(g, e);
+    }
+    if (g->version == 1) { int e = N_ENGINES - 1; while (e && !g->eng[e].owned) e--; make_rescue(g, e, 0, g->rng % 4); }
+    memset(g->shared, 0, sizeof g->shared); g->version = VERSION;
 }
 bool game_valid(const Game *g) {
     if (g->magic != MAGIC || g->version != VERSION) return false;
@@ -308,7 +315,7 @@ bool line_joins(const Game *g, int l) { // a line must join one already open
 static void unlock(Game *g) {
     for (int l = 0; l < N_LINES; l++) if (!g->line[l].owned && line_joins(g, l) && need_met(g, &LINE_NEED[l])) { g->line[l].owned = 1; news(g, "The %s is open!", LINES[l].name, ""); }
     for (int e = 0; e < N_ENGINES; e++) if (!g->eng[e].owned && need_met(g, &ENGINE_NEED[e])) {
-        g->eng[e] = (Engine){.owned = 1, .line = -1, .dir = 1, .useful = 60, .cond = 100};
+        g->eng[e] = (Engine){.owned = 1, .line = -1, .dir = 1, .useful = 60, .cond = 100}; make_quest(g, e);
         news(g, "%s has joined the railway!", ENGINES[e].name, "");
     }
 }
@@ -396,9 +403,10 @@ static void arrive(Game *g, int e) {
         S->blocked = 1; n->cond = clampf(n->cond - 15, 0, 100);
         g->now.incidents++; g->rep = clampf(g->rep - 5, 0, 100);
         // Derrick can put it right, or the track gang can be paid to.
-        int q = 0; for (int i = 0; i < N_QUESTS; i++) { if (!g->quest[i].live) { q = i; break; } if (g->quest[i].days < g->quest[q].days) q = i; }
-        make_rescue(g, q, n->line, s);
-        news(g, "%s slid off near %s. Everyone is fine! See Quests.", ENGINES[e].name, STATIONS[LINES[n->line].st[n->stop]].name);
+        int q = -1, best = 1 << 20; // a friend with nothing else on, or whose own job can best wait
+        for (int i = 0; i < N_ENGINES; i++) if (i != e && g->eng[i].owned) { const Quest *o = &g->quest[i]; int v = !o->live ? 0 : (o->type == Q_RESCUE ? 100 : 1) + o->days; if (v < best) { best = v; q = i; } }
+        if (q >= 0) make_rescue(g, q, n->line, s);
+        news(g, "%s slid off near %s. Everyone is fine! See Jobs.", ENGINES[e].name, STATIONS[LINES[n->line].st[n->stop]].name);
     } else if (n->cond < 35 && rndf(&g->rng) < 0.05f) {
         n->state = ES_BROKEN; n->timer = 180; g->now.incidents++; g->rep = clampf(g->rep - 2, 0, 100);
         news(g, "%s needs a rest. A service is due.", ENGINES[e].name, "");
@@ -420,10 +428,10 @@ static void new_day(Game *g) {
             if (L->sec[s].cond < cap) L->sec[s].cond = clampf(L->sec[s].cond + heal[L->crew], 0, cap);
         }
     }
-    bool filled = false;
-    for (int i = 0; i < N_QUESTS; i++) {
-        if (g->quest[i].live && --g->quest[i].days <= 0) g->quest[i].live = 0;
-        if (!g->quest[i].live && !filled) { make_quest(g, i); filled = true; }
+    for (int i = 0; i < N_QUESTS; i++) if (g->eng[i].owned) {
+        Quest *q = &g->quest[i]; bool needed = q->live && q->type == Q_RESCUE && g->line[q->line].sec[rescue_section(q)].blocked; // these wait as long as it takes
+        if (q->live && !needed && --q->days <= 0) q->live = 0;
+        if (!g->quest[i].live) make_quest(g, i);
     }
     new_weather(g);
     if (g->day % DAYS_PER_WEEK == 0) end_week(g);

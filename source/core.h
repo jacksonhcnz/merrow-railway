@@ -1,6 +1,6 @@
 // Railway simulation: portable C, no 3DS headers, so it can be tested on a PC.
 #pragma once
-#define GAME_VERSION "0.7.0" // shown on the title menu and in the options; raise it with every update
+#define GAME_VERSION "0.8.0" // shown on the title menu and in the options; raise it with every update
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -9,7 +9,7 @@
 #define N_ENGINES 8
 #define MAX_SEC 4
 #define MAX_STOPS (MAX_SEC + 1)
-#define N_QUESTS 4
+#define N_QUESTS N_ENGINES // quest[e] is engine e's own job (the player sees "jobs")
 #define DAY_START 360   // 06:00, in minutes
 #define DAY_END 1320    // 22:00
 #define DAYS_PER_WEEK 5
@@ -66,11 +66,13 @@ typedef struct {
 typedef struct {
     uint32_t magic, version;
     uint32_t rng; int day; float minute, unused, rep;
-    Line line[N_LINES]; Engine eng[N_ENGINES]; Quest quest[N_QUESTS];
+    Line line[N_LINES]; Engine eng[N_ENGINES]; Quest shared[4]; // before version 4, jobs were not tied to engines
     Report now, last; uint8_t reportReady, seenIntro, jobs, unused2; // jobs: done by the track gang today
     char news[72]; float newsAge;
     // Added in version 2. Older saves end here.
     Care care[N_ENGINES]; uint16_t done[N_QTYPES]; uint32_t earned; // quests finished by kind; engines that have been First Rate
+    // Added in version 4.
+    Quest quest[N_QUESTS];
 } Game;
 
 void  game_new(Game *g, uint32_t seed);

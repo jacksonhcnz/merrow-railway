@@ -287,10 +287,12 @@ static void puff(V3 p, float cy, float sy, float w, float h, uint32_t c, int al)
     }
 }
 // One of our own coaches, 15 m long, starting at the frame.
+static void wheel(const Fr *f, float s, float l, float r, float turn, uint32_t c);
 static void coach(const Fr *f, uint32_t body) {
     box(f, 0, 14.4f, -1.2f, 1.2f, .8f, 1.0f, 0x2B2624); box(f, 0, 14.4f, -1.3f, 1.3f, 1.0f, 2.0f, body); box(f, 0, 14.4f, -1.3f, 1.3f, 2.0f, 3.3f, 0xF1E4C6); box(f, -.1f, 14.5f, -1.4f, 1.4f, 3.3f, 3.55f, 0x4A4744);
     for (int i = 0; i < 6; i++) for (int k = -1; k <= 1; k += 2) quad(at(f, .8f + i * 2.25f, k * 1.32f, 2.2f), at(f, 2.4f + i * 2.25f, k * 1.32f, 2.2f), at(f, 2.4f + i * 2.25f, k * 1.32f, 3.0f), at(f, .8f + i * 2.25f, k * 1.32f, 3.0f), D->q.weather == W_CLEAR ? 0x4C6E86 : 0xFFD982);
-    for (int i = 0; i < 4; i++) { float x = i < 2 ? 1.2f + i * 1.8f : 9.6f + (i - 2) * 1.8f; for (int k = -1; k <= 1; k += 2) box(f, x, x + .9f, k * .75f - .08f, k * .75f + .08f, .15f, .95f, 0x28231F); }
+    for (int i = 0; i < 4; i++) { float x = i < 2 ? 1.2f + i * 1.8f : 9.6f + (i - 2) * 1.8f; for (int k = -1; k <= 1; k += 2) wheel(f, x + .45f, k * .98f, .44f, D->wheel / .44f, 0x6B625A); }
+    for (int k = 0; k < 2; k++) box(f, .9f + k * 8.4f, 4.4f + k * 8.4f, -1.12f, 1.12f, .5f, .8f, 0x28231F); // bogie frames
 }
 // ---- engines from outside, the crane, and what it rescues
 static void tube(const Fr *f, float s0, float s1, float h, float r, uint32_t c) { // lying along the track
@@ -493,10 +495,10 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     float yawE = atan2f(ef.fx, ef.fz) + (latF - lat0) / 8.2f; ef.fx = sinf(yawE); ef.fz = cosf(yawE);
     float sway = sinf(d->wheel * .5f) * .012f * (fabsf(d->v) > 1 ? 1 : 0);
     bool rear = back > .5f; float dir = rear ? -1 : 1;
-    float el = -.5f + (look * 1.95f + .5f * alook) , eh = 3.05f + sway;
+    float el = -.5f + (look * 2.4f + .5f * alook) , eh = 3.05f + sway;
     V3 eye = at(&ef, -.6f + alook * .5f - back * .2f, el, eh); E = eye;
-    cam->yaw = yawE + pan + (look < 0 ? -1 : 1) * 3.14159f * back + look * .06f + .13f * (1 - alook); // keep the track clear of the window bar
-    cam->pitch = -.17f + alook * .05f + sway * .3f;
+    cam->yaw = yawE + pan + (look < 0 ? -1 : 1) * 3.14159f * back - look * .05f * (1 - back) + .13f * (1 - alook); // keep the track clear of the window bar
+    cam->pitch = -.17f - alook * .06f * (1 - back) + sway * .3f;
     bool lift = d->rescue && d->stage == R_LIFT;
     if (lift) { // stand up on the crane, looking along the line
         const Stray *v = &d->stray[d->cur]; float side = d->stray[0].lat + d->stray[1].lat > 0 ? 1 : -1; Fr c = frame(d->s + CRANE_LEN); E = eye = at(&c, -2.5f, -side * 3.2f, 6.6f);
@@ -617,8 +619,26 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     }
     // Our own engine, seen from the cab: boiler, dome, chimney and a running plate.
     const Fr *f = &ef; float r = .82f, by = 1.95f; uint32_t body = d->paint[0], trim = d->paint[1];
-    box(f, .2f, 8, -1.25f, 1.25f, 1.0f, 1.12f, shade(body, .6f));
+    box(f, -1.6f, 8, -1.25f, 1.25f, 1.0f, 1.12f, 0x3B3738);
+    { // Below the running plate: frames, a deep valance, wheels, rods and cylinders, all standing on the rails.
+        const char *w = ENGINES[d->engine].wheels; int n = (w[2] - '0') / 2, lead = (w[0] - '0') / 2; float R = .5f, sp = n > 3 ? 1.12f : 1.35f, last = lead ? 5.3f : 6.2f, tn = d->wheel / R;
+        box(f, -1.6f, 7.9f, -.72f, .72f, .3f, 1.0f, 0x2B2A2C); for (int k = -1; k <= 1; k += 2) {
+            box(f, -1.6f, 7.9f, k * 1.22f - .03f, k * 1.22f + .03f, .8f, 1.0f, trim);
+            box(f, -1.6f, 8, k * 1.25f - .05f, k * 1.25f + .05f, 1.0f, 1.16f, trim);
+            for (int i = 0; i < n; i++) { float c = last - i * sp; box(f, c - .42f, c + .42f, k * 1.0f - .12f, k * 1.0f + .12f, 1.12f, 1.3f, body); box(f, c - .24f, c + .24f, k * 1.0f - .12f, k * 1.0f + .12f, 1.3f, 1.4f, body); } // wheel arches
+            for (int i = 0; i < n; i++) wheel(f, last - i * sp, k * .94f, R, tn, d->paint[2]);
+            for (int i = 0; i < lead; i++) wheel(f, 7.1f - i * .75f, k * .94f, .32f, d->wheel / .32f, d->paint[2]);
+            float cx = cosf(tn) * R * .5f, cy = R + sinf(tn) * R * .5f; box(f, last - (n - 1) * sp + cx - .1f, last + cx + .1f, k * 1.1f - .04f, k * 1.1f + .04f, cy - .06f, cy + .06f, 0xC9CED2);
+            box(f, 6.3f, 7.5f, k * 1.16f - .17f, k * 1.16f + .17f, .38f, .85f, shade(body, .9f)); box(f, 7.5f, 7.56f, k * 1.16f - .12f, k * 1.16f + .12f, .45f, .78f, 0xC9CED2);
+        }
+    }
     box(f, 7.8f, 8.1f, -1.25f, 1.25f, .7f, 1.25f, 0xC8362C);
+    // The front end: the smokebox sits on a solid saddle, so the boiler never seems to stop in mid-air.
+    box(f, 5.9f, 7.62f, -.83f, .83f, 1.12f, 1.95f, 0x2E2B2C); box(f, 5.8f, 7.75f, -.98f, .98f, 1.12f, 1.24f, 0x3F3B3C);
+    for (int k = -1; k <= 1; k += 2) {
+        box(f, 7.86f, 8.02f, k * .95f - .11f, k * .95f + .11f, 1.25f, 1.58f, 0xF1E4C6); box(f, 7.9f, 7.98f, k * .95f - .05f, k * .95f + .05f, 1.58f, 1.66f, 0x8A857E); // lamps
+        box(f, 8.1f, 8.2f, k * .8f - .2f, k * .8f + .2f, .82f, 1.18f, 0x55504C); // buffers
+    }
     for (int part = 0; part < 4; part++) {
         float s0 = part == 0 ? .1f : part == 1 ? 3.2f : part == 2 ? 3.36f : 6.0f, s1 = part == 0 ? 3.2f : part == 1 ? 3.36f : part == 2 ? 6.0f : 7.6f; float rr = part == 1 ? r + .03f : r;
         uint32_t c = part == 1 ? trim : part == 3 ? 0x2E2B2C : body;

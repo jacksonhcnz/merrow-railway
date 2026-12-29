@@ -43,8 +43,8 @@ int main(void) {
             for (int d = 0; d < 5; d++) {
                 run(1);
                 if (mode) {
-                    int e = 0; for (int k = 0; k < N_ENGINES; k++) if (g.eng[k].owned && g.eng[k].useful < g.eng[e].useful) e = k;
-                    for (int q = 0; q < N_QUESTS; q++) if (g.quest[q].live) { quest_finish(&g, q, e, 78); break; }
+                    int e = -1; for (int k = 0; k < N_ENGINES; k++) if (g.eng[k].owned && g.quest[k].live && (e < 0 || g.eng[k].useful < g.eng[e].useful)) e = k;
+                    if (e >= 0) quest_finish(&g, e, e, 78);
                     for (int k = 0; k < N_ENGINES; k++) if (g.eng[k].owned && g.eng[k].cond < 45) service_engine(&g, k);
                     for (int l = 0; l < N_LINES; l++) for (int s = 0; s < LINES[l].stops - 1; s++)
                         if (g.line[l].owned && (g.line[l].sec[s].blocked || g.line[l].sec[s].cond < 50)) relay_section(&g, l, s);
@@ -66,9 +66,12 @@ int main(void) {
     g.line[0].sec[2].blocked = 1; g.quest[0] = (Quest){.live = 1, .type = Q_RESCUE, .line = 0, .from = 1, .to = 3, .days = 2}; quest_finish(&g, 0, 0, 80); assert(!g.line[0].sec[2].blocked);
     // Saves from version 1 are brought up to date, whatever was in the unused bytes.
     game_new(&g, 8); g.version = 1; g.unused = -5000; g.unused2 = 1; g.eng[0].kit = 200; g.line[1].weather = 99; assert(!game_valid(&g)); game_upgrade(&g); assert(game_valid(&g) && !g.eng[0].kit);
-    g.version = 2; g.now.goal[1] = G_FIRST; g.now.target[1] = 800; g.done[Q_CARGO] = 3; g.earned = 5; g.jobs = 1; game_upgrade(&g); assert(game_valid(&g) && g.now.target[1] < 5 && g.done[Q_CARGO] == 3 && g.earned == 5 && gang_left(&g) == GANG_JOBS);
+    g.version = 2; g.now.goal[1] = G_FIRST; g.now.target[1] = 800; g.done[Q_CARGO] = 3; g.earned = 5; g.jobs = 1; memset(g.quest, 0, sizeof g.quest); g.eng[4].owned = 1; g.shared[2] = (Quest){.live = 1, .type = Q_CARGO, .line = 1, .from = 0, .to = 2, .days = 3}; game_upgrade(&g); assert(g.quest[0].type == Q_CARGO && g.quest[1].live && g.quest[4].live && !g.quest[2].live && game_valid(&g) && g.now.target[1] < 5 && g.done[Q_CARGO] == 3 && g.earned == 5 && gang_left(&g) == GANG_JOBS);
     // The gang does three jobs a day, and the big gang minds one line at a time.
     game_new(&g, 2); assert(build_signal(&g, 0, 0) && relay_section(&g, 0, 1) && relay_section(&g, 1, 0) && !relay_section(&g, 1, 1)); run(1); assert(relay_section(&g, 1, 1));
     gang_send(&g, 1); gang_send(&g, 0); assert(g.line[0].crew == 2 && g.line[1].crew == 1); assert(quest_helps(&g, Q_SHUNT) && !strcmp(quest_helps(&g, Q_SHUNT), "Pocket"));
+    // Every engine has its own job, a new one each morning. One that goes badly waits for another go.
+    game_new(&g, 4); for (int e = 0; e < N_ENGINES; e++) assert(g.quest[e].live == g.eng[e].owned);
+    quest_finish(&g, 0, 0, 20); assert(g.quest[0].live); quest_finish(&g, 0, 0, 90); assert(!g.quest[0].live); run(1); assert(g.quest[0].live); assert(!g.eng[2].owned == !g.quest[2].live);
     puts("core ok"); return 0;
 }
