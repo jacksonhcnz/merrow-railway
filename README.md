@@ -25,8 +25,9 @@ the time in hand. It turns amber for the last minute, and red if you are late.
 | Control | Action |
 |---|---|
 | Touch the desk | Swing the regulator, brake and reverser levers; pull the whistle cord; move coal and water from the tender; tap Fill at a station |
-| Tap the folded map | Spread it out or fold it away; the train keeps going |
-| Tap the job card | Read it up close, and pause |
+| Hold the folded map | Spread it out; let go to fold it. The train keeps going |
+| Hold the job card | Read it up close; let go to put it back. The train waits |
+| Hold the red Steam button (or ZL / ZR) | Let off steam |
 | D-pad up / down | Regulator |
 | B (hold) | Gentle brake |
 | D-pad left / right | Reverser (when stopped) |
@@ -34,13 +35,15 @@ the time in hand. It turns amber for the last minute, and red if you are late.
 | L / R (hold) | Look out of the left / right side |
 | L + R together | Look back along the train |
 | Circle Pad | Turn your head |
-| SELECT | Open or fold the map; uncouple (shunting) |
-| START | Job card and pause |
+| SELECT | Hold to see the map; uncouple (shunting) |
+| START | Pause, or stop the job |
 
 ## Coal and water
 The tender carries coal for the fire and water for the boiler. Shovel coal across (Y) to make steam, and hold
 Water (X) to top up the boiler. Cold water cools the boiler a little, so add it a bit at a time. Each job starts with the
 tender about half full. While standing at any station, or on the way in to the yard, tap **Fill** on the tender to load up.
+A hot fire while standing or coasting builds more steam than you need. When the gauge reaches the red, hold the Steam button
+to let some off. Leave it and the safety valve lifts by itself, which wastes water and costs a few points.
 Tank engines carry less than engines with a tender. If you run right out, a signalman brings some along, which takes time.
 The helper in the options can do all of this for you.
 

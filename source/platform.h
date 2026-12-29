@@ -5,11 +5,12 @@
 #include <stddef.h>
 #ifdef __EMSCRIPTEN__
 typedef uint32_t u32; typedef int16_t s16;
-enum { KEY_A = 1, KEY_B = 2, KEY_SELECT = 4, KEY_START = 8, KEY_DRIGHT = 16, KEY_DLEFT = 32, KEY_DUP = 64, KEY_DDOWN = 128, KEY_R = 256, KEY_L = 512, KEY_X = 1024, KEY_Y = 2048 };
+enum { KEY_A = 1, KEY_B = 2, KEY_SELECT = 4, KEY_START = 8, KEY_DRIGHT = 16, KEY_DLEFT = 32, KEY_DUP = 64, KEY_DDOWN = 128, KEY_R = 256, KEY_L = 512, KEY_X = 1024, KEY_Y = 2048, KEY_VENT = 4096 };
 #define SAVE_DIR "/save"
 #else
 #include <3ds.h>
 #include <citro2d.h>
+#define KEY_VENT (KEY_ZL | KEY_ZR)
 #define SAVE_DIR "sdmc:/3ds/merrow-railway"
 #endif
 #define RGBA(h, a) ((u32)(a) << 24 | ((u32)(h) & 255) << 16 | ((u32)(h) & 0xff00) | (((u32)(h) >> 16) & 255))

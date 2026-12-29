@@ -763,7 +763,7 @@ static void cab_view(const Fr *f, const Drive *d, float t) {
     ON(METAL, .9f, barrel(f, .15f, X, 0, 1.95f, .69f, .5f, 2.64f, 14, 1, 0x4A4642)); for (int i = 0; i < 14; i++) { float a = .5f + i * .15286f, b = a + .15286f; tri(at(f, .15f, 0, 1.95f), at(f, .15f, cosf(a) * .69f, 1.95f + sinf(a) * .69f), at(f, .15f, cosf(b) * .69f, 1.95f + sinf(b) * .69f), 0x54504B); }
     const float D0 = .06f, top = 2.525f; ON(c->deskmat, .9f, box(f, D0, X, -W, W, 1.6f, top, c->desk)); ON(GLOSS, 1, box(f, D0 - .02f, D0 + .03f, -W, W, top, top + .025f, c->metal));
     float px = D0 - .004f, mph = fabsf(d->v) * MPH; static const float L[N_SPOTS] = {-.35f, -.79f, .09f, .53f}; const float hy = 2.325f;
-    dial(f, px, L[SPOT_SPEED], hy, .165f, mph / 80, d->limit / 80.f, c->metal); dial(f, px, L[SPOT_STEAM], hy, .148f, d->pressure / 225, .95f, c->metal); dial(f, px, L[SPOT_WATER], hy, .148f, d->water, 2, c->metal);
+    dial(f, px, L[SPOT_SPEED], hy, .165f, mph / 80, d->limit / 80.f, c->metal); dial(f, px, L[SPOT_STEAM], hy, .148f, d->pressure / P_MAX, P_HIGH / P_MAX, c->metal); dial(f, px, L[SPOT_WATER], hy, .148f, d->water, 2, c->metal);
     // The fire shows through a little round door: brighter when it burns well.
     float glow = d->fire > 1 ? 1 : d->fire, flick = .9f + .1f * sinf(t * 11) * sinf(t * 7.3f); float ring[20][2]; for (int i = 0; i < 20; i++) { ring[i][0] = cosf(i * .314159f) * .085f; ring[i][1] = sinf(i * .314159f) * .085f; } float fl = L[SPOT_FIRE], fh = hy + .04f;
     hoop(f, px, fl, fh, (const float (*)[2])ring, 20, .03f, 0x5A5450); EVEN = true; uint32_t hot = mix(0x2A1410, 0xFFB040, glow * flick), edge = mix(0x1A0E0C, 0xE0501C, glow); for (int i = 0; i < 20; i++) { const float *a = ring[i], *b = ring[(i + 1) % 20]; if (N + 3 > MAXN) break; put(at(f, px - .002f, fl, fh - .02f), hot, 255, 0, 0); put(at(f, px - .002f, fl + a[0], fh + a[1]), edge, 255, 0, 0); put(at(f, px - .002f, fl + b[0], fh + b[1]), edge, 255, 0, 0); } EVEN = false;
@@ -997,6 +997,10 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         float age = (i + d->puffPhase) * .62f, w = .32f + age * .4f; int al = (int)((work * 190 + 34) * (1 - age / 7.4f) * fminf(1, age * 2 + .2f)); if (al < 4) continue;
         V3 p = at(f, 6.8f - age * (.25f + d->v * .06f), .3f * sinf(i * 2.1f + d->puffs) * age * .3f, by + 1.7f + age * .72f);
         puff(p, cy, sy, w, w, (i - (int)d->puffs) * 1.7f, d->q.weather == W_SUNSET ? 0xFFE6CE : 0xF6F8FA, al);
+    }
+    if (d->plume > .02f && !rear) for (int i = 0; i < 9; i++) { // letting off steam, straight up from the valve
+        float age = fmodf(t * 1.6f + i / 9.f, 1), w = .2f + age * 1.3f; int al = (int)(235 * d->plume * (1 - age)); if (al < 4) continue;
+        puff(at(f, 5.2f - age * (.4f + fabsf(d->v) * .05f), (i & 1 ? .5f : -.5f) + 1.6f * sinf(i * 2.4f) * age, by + r * .7f + age * 2.4f), cy, sy, w, w, i * 1.3f + t, 0xFFFFFF, al);
     }
     if (d->spray > 0) for (int i = 0; i < 16; i++) { // snow flying off the plough
         float a = fmodf(t * 2.2f + hf(i), 1), side = i & 1 ? 1 : -1, w = .25f + a * .7f; puff(at(f, 9 - a * 5, side * (1.2f + a * 4), .6f + a * 3.2f - a * a * 3), cy, sy, w, w, i, 0xFFFFFF, (int)(230 * (1 - a)));

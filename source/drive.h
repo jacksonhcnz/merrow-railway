@@ -24,10 +24,10 @@ typedef struct { uint8_t kind, on; float s, lat, h, tilt; } Stray; // kind 0-3 w
 #define PIVOT 6.5f       // the jib turns this far back from the front of the crane
 #define HOOK_TO_BASE 3.6f // from the hook down to the wheels of what it carries
 typedef enum { D_RUN, D_DONE } DState;
-typedef enum { F_SPEED, F_SIGNAL, F_STATION, F_ROUGH, F_LATE, F_BUMP, F_WHISTLE, F_WATER, F_STUCK, N_FAULTS } Fault;
+typedef enum { F_SPEED, F_SIGNAL, F_STATION, F_ROUGH, F_LATE, F_BUMP, F_WHISTLE, F_WATER, F_STUCK, F_STEAM, N_FAULTS } Fault;
 typedef struct {
     // inputs, set by the player each frame
-    float regulator, brake; int reverser; bool injector, whistle, fillCoal, fillWater; int points[2]; // points: 1 = diverge
+    float regulator, brake; int reverser; bool injector, whistle, fillCoal, fillWater, vent; int points[2]; // points: 1 = diverge
     float craneX, craneY; bool craneHook; // crane: -1..1 across and up, and hook on
     // state
     uint32_t paint[3]; int kit; Drift drift[MAX_DRIFTS]; int nd; float stuck, spray;
@@ -36,6 +36,7 @@ typedef struct {
     Quest q; int engine; float useful;
     Samp samp[MAX_SAMP]; int ns; float len, s, v, acc;
     float pressure, water, fire, shovel, wheel;     // water and fire: 0..1, in the boiler and firebox
+    float plume; bool hot; // steam being let off, and a warning given
     float coal, coalMax, tank, tankMax, dry; bool lowCoal, lowTank; // in the tender: shovelfuls, and boilerfuls
     Mark mark[MAX_MARKS]; int nm; int next; Feat feat[MAX_FEATS]; int nf;
     int sec[4]; float secStart[5]; int nsec; int limit;
@@ -48,6 +49,8 @@ typedef struct {
 } Drive;
 void  drive_start(Drive *d, const Game *g, int quest, int engine);
 void  drive_step(Drive *d, float dt);
+#define P_HIGH 210.0f    // the red part of the steam gauge
+#define P_MAX 240.0f     // where the safety valve lifts by itself
 bool  drive_shovel(Drive *d);                     // true if coal went on
 bool  drive_can_fill(const Drive *d);             // standing by a water crane and coal heap
 void  drive_uncouple(Drive *d);

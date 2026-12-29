@@ -28,7 +28,7 @@ static void autodrive(Drive *d) {
     float err = target - d->v;
     d->regulator = err > 0.2f ? fminf(d->q.type == Q_SPECIAL || d->q.type == Q_CARGO ? .6f : 1, err * 0.4f + 0.15f) : 0;
     d->brake = err < -0.1f ? fminf(0.6f, -err * 0.7f) : (target < 0.2f ? 0.5f : 0);
-    d->injector = d->water < 0.5f; if (d->fire < 0.7f) drive_shovel(d);
+    d->injector = d->water < 0.5f; if (d->fire < 0.7f) drive_shovel(d); d->vent = d->pressure > P_HIGH + 5;
     if (drive_can_fill(d) && d->boarding >= -1) { bool start = d->s < 65; if (start || d->boarding >= 0) { d->fillCoal |= d->coal < d->coalMax * .97f; d->fillWater |= d->tank < d->tankMax * .97f; } if (start && (d->fillCoal || d->fillWater)) { d->regulator = 0; d->brake = 1; } }
 }
 static void go(Drive *d, int dir, float target, float slow) { // shunt to a position
@@ -37,7 +37,7 @@ static void go(Drive *d, int dir, float target, float slow) { // shunt to a posi
         float near = 1e9f; for (int w = 0; w < d->nw; w++) if (d->wag[w].siding == drive_siding(d) && d->wag[w].s > consist_front(d) - 1) near = fminf(near, d->wag[w].s - consist_front(d));
         float want = fminf(near > 40 ? 4 : slow, sqrtf(0.5f * gap) + 0.15f), sp = d->v * dir;
         d->reverser = dir; d->regulator = sp < want ? 0.35f : 0; d->brake = sp > want + 0.1f ? 0.5f : 0;
-        if (d->fire < 0.6f) drive_shovel(d); d->injector = d->water < 0.5f;
+        if (d->fire < 0.6f) drive_shovel(d); d->injector = d->water < 0.5f; d->vent = d->pressure > P_HIGH;
         int c = d->coupled; drive_step(d, 1 / 60.f); if (d->coupled != c || d->state == D_DONE) break;
     }
     d->regulator = 0; d->brake = 1; for (int i = 0; i < 180 && d->state != D_DONE; i++) drive_step(d, 1 / 60.f);
@@ -118,5 +118,7 @@ int main(void) { setvbuf(stdout, NULL, _IONBF, 0);
     d.s = 300; assert(!drive_can_fill(&d)); d.coal = 5; d.fillCoal = true; drive_step(&d, 1 / 60.f); assert(!d.fillCoal && d.coal < 5.01f);
     d.fire = .98f; d.shovel = 0; assert(!drive_shovel(&d) && d.coal > 4.9f); // a full fire wastes nothing
     d.coal = 0; d.tank = 0; d.fire = 0; d.water = .5f; float late = d.time; for (int i = 0; i < 60 * 5; i++) drive_step(&d, 1 / 60.f); assert(d.coal >= 6 && d.tank > .4f && d.pressure > 100 && d.time > late + 25); // help arrives
+    // Steam: a hot fire at rest goes over the top; letting some off prevents it.
+    for (int careful = 0; careful < 2; careful++) { drive_start(&d, &g, 0, 0); d.fire = 1; float top = 0; for (int i = 0; i < 60 * 60; i++) { d.vent = careful && d.pressure > P_HIGH; drive_step(&d, 1 / 60.f); if (d.pressure > top) top = d.pressure; } printf("steam %s: top %.0f, fault %.0f\n", careful ? "let off" : "left alone", top, d.fault[F_STEAM]); assert(careful ? d.fault[F_STEAM] == 0 && top < P_HIGH + 2 : d.fault[F_STEAM] > 0); }
     puts("drive ok"); return 0;
 }

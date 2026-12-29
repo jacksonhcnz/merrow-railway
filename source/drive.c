@@ -7,7 +7,7 @@ static float cl(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 static void say(Drive *d, const char *a, const char *b) { snprintf(d->msg, sizeof d->msg, "%s%s", a, b); d->msgT = 4; }
 static void fault(Drive *d, Fault f, float pts, const char *why) { d->fault[f] += pts; if (why) say(d, why, ""); }
 const char *fault_name(int f) {
-    static const char *const n[N_FAULTS] = {"Too fast for the signs", "Passed a red signal", "Station stops", "Rough handling", "Running late", "Bumped wagons", "Forgot to whistle", "Ran out of water", "Stuck in the snow"};
+    static const char *const n[N_FAULTS] = {"Too fast for the signs", "Passed a red signal", "Station stops", "Rough handling", "Running late", "Bumped wagons", "Forgot to whistle", "Ran out of water", "Stuck in the snow", "Too much steam"};
     return n[f];
 }
 Samp drive_at(const Drive *d, float s) {
@@ -181,7 +181,7 @@ static void step_supplies(Drive *d, float dt, float use) {
 static void finish(Drive *d) {
     float t = 0;
     float late = d->time - d->par; if (late > 0) d->fault[F_LATE] += cl(late * (d->shunt ? 0.15f : 0.35f), 0, 30);
-    static const float cap[N_FAULTS] = {40, 60, 60, 35, 30, 40, 16, 40, 40};
+    static const float cap[N_FAULTS] = {40, 60, 60, 35, 30, 40, 16, 40, 40, 6};
     for (int i = 0; i < N_FAULTS; i++) { d->fault[i] = cl(d->fault[i], 0, cap[i]); t += d->fault[i]; }
     d->score = (int)cl(100 - t + 0.5f, 0, 100); d->state = D_DONE;
 }
@@ -350,8 +350,12 @@ void drive_step(Drive *d, float dt) {
     // Boiler
     float sp = fabsf(d->v), use = d->regulator * (0.25f + sp * 0.06f) * (d->reverser ? 1 : 0);
     d->fire = cl(d->fire - dt * (0.006f + 0.007f * use), 0, 1);
-    d->pressure += dt * (d->fire * 5.0f - use * 4.2f - 0.9f);
-    d->pressure = cl(d->pressure, 20, 220);
+    float rise = d->fire * 5.0f - use * 4.2f - 0.9f; if (rise > 0 && d->pressure > 190) rise *= .35f; // the last of it builds slowly
+    d->pressure += dt * rise;
+    if (d->pressure > P_HIGH && !d->hot) { d->hot = true; say(d, "Lots of steam! Let some off", ""); } else if (d->pressure < P_HIGH - 12) d->hot = false;
+    if (d->vent && d->pressure > 60) { d->pressure -= dt * 26; d->water = cl(d->water - dt * .008f, 0, 1); d->plume = cl(d->plume + dt * 5, 0, 1); } else d->plume = cl(d->plume - dt * .7f, 0, 1);
+    if (d->pressure >= P_MAX) { d->pressure = 150; d->water = cl(d->water - .12f, .05f, 1); d->plume = 1; fault(d, F_STEAM, 2, "Whoosh! The safety valve lifted"); }
+    d->pressure = cl(d->pressure, 20, P_MAX);
     step_supplies(d, dt, use);
     if (d->water <= 0) { d->fire = 0; if (!d->fault[F_WATER]) fault(d, F_WATER, 25, "The boiler is thirsty! Add water"); }
     // Motion
