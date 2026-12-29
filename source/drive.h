@@ -36,7 +36,7 @@ typedef struct {
     Quest q; int engine; float useful;
     Samp samp[MAX_SAMP]; int ns; float len, s, v, acc;
     float pressure, water, fire, shovel, wheel;     // water and fire: 0..1, in the boiler and firebox
-    float plume; bool hot; // steam being let off, and a warning given
+    float plume; bool burst, hot; // steam being let off, whether by the safety valve, and a warning given
     float coal, coalMax, tank, tankMax, dry; bool lowCoal, lowTank; // in the tender: shovelfuls, and boilerfuls
     Mark mark[MAX_MARKS]; int nm; int next; Feat feat[MAX_FEATS]; int nf;
     int sec[4]; float secStart[5]; int nsec; int limit;

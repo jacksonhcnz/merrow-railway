@@ -43,7 +43,7 @@ The tender carries coal for the fire and water for the boiler. Shovel coal acros
 Water (X) to top up the boiler. Cold water cools the boiler a little, so add it a bit at a time. Each job starts with the
 tender about half full. While standing at any station, or on the way in to the yard, tap **Fill** on the tender to load up.
 A hot fire while standing or coasting builds more steam than you need. When the gauge reaches the red, hold the Steam button
-to let some off. Leave it and the safety valve lifts by itself, which wastes water and costs a few points.
+to let some off by the front wheels. Leave it and the safety valve lifts by itself, which wastes water and costs a few points.
 Tank engines carry less than engines with a tender. If you run right out, a signalman brings some along, which takes time.
 The helper in the options can do all of this for you.
 

@@ -998,9 +998,12 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         V3 p = at(f, 6.8f - age * (.25f + d->v * .06f), .3f * sinf(i * 2.1f + d->puffs) * age * .3f, by + 1.7f + age * .72f);
         puff(p, cy, sy, w, w, (i - (int)d->puffs) * 1.7f, d->q.weather == W_SUNSET ? 0xFFE6CE : 0xF6F8FA, al);
     }
-    if (d->plume > .02f && !rear) for (int i = 0; i < 9; i++) { // letting off steam, straight up from the valve
+    if (d->plume > .02f && !rear && d->burst) for (int i = 0; i < 9; i++) { // the safety valve: straight up from the top of the boiler
         float age = fmodf(t * 1.6f + i / 9.f, 1), w = .2f + age * 1.3f; int al = (int)(235 * d->plume * (1 - age)); if (al < 4) continue;
         puff(at(f, 5.2f - age * (.4f + fabsf(d->v) * .05f), (i & 1 ? .5f : -.5f) + 1.6f * sinf(i * 2.4f) * age, by + r * .7f + age * 2.4f), cy, sy, w, w, i * 1.3f + t, 0xFFFFFF, al);
+    } else if (d->plume > .02f && !rear) for (int i = 0; i < 28; i++) { // the Steam button: out sideways from the cylinders, low down by the front wheels
+        float age = fmodf(t * 1.3f + (i >> 1) / 14.f, 1), side = i & 1 ? 1 : -1, w = .3f + age * 1.75f; int al = (int)(240 * d->plume * (1 - age) * fminf(1, age * 8 + .3f)); if (al < 4) continue;
+        puff(at(f, 6.9f - age * (.3f + fabsf(d->v) * .12f) + .5f * sinf(i * 1.9f) * age, side * (1.25f + 2.6f * sqrtf(age)), .45f + age * 2.3f + .25f * sinf(i * 2.7f) * age), cy, sy, w, w, i * 1.3f + t * side, 0xFFFFFF, al);
     }
     if (d->spray > 0) for (int i = 0; i < 16; i++) { // snow flying off the plough
         float a = fmodf(t * 2.2f + hf(i), 1), side = i & 1 ? 1 : -1, w = .25f + a * .7f; puff(at(f, 9 - a * 5, side * (1.2f + a * 4), .6f + a * 3.2f - a * a * 3), cy, sy, w, w, i, 0xFFFFFF, (int)(230 * (1 - a)));

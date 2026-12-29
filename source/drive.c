@@ -353,8 +353,8 @@ void drive_step(Drive *d, float dt) {
     float rise = d->fire * 5.0f - use * 4.2f - 0.9f; if (rise > 0 && d->pressure > 190) rise *= .35f; // the last of it builds slowly
     d->pressure += dt * rise;
     if (d->pressure > P_HIGH && !d->hot) { d->hot = true; say(d, "Lots of steam! Let some off", ""); } else if (d->pressure < P_HIGH - 12) d->hot = false;
-    if (d->vent && d->pressure > 60) { d->pressure -= dt * 26; d->water = cl(d->water - dt * .008f, 0, 1); d->plume = cl(d->plume + dt * 5, 0, 1); } else d->plume = cl(d->plume - dt * .7f, 0, 1);
-    if (d->pressure >= P_MAX) { d->pressure = 150; d->water = cl(d->water - .12f, .05f, 1); d->plume = 1; fault(d, F_STEAM, 2, "Whoosh! The safety valve lifted"); }
+    if (d->vent && d->pressure > 60) { d->pressure -= dt * 26; d->water = cl(d->water - dt * .008f, 0, 1); d->plume = cl(d->plume + dt * 5, 0, 1); d->burst = false; } else d->plume = cl(d->plume - dt * .7f, 0, 1);
+    if (d->pressure >= P_MAX) { d->pressure = 150; d->water = cl(d->water - .12f, .05f, 1); d->plume = 1; d->burst = true; fault(d, F_STEAM, 2, "Whoosh! The safety valve lifted"); }
     d->pressure = cl(d->pressure, 20, P_MAX);
     step_supplies(d, dt, use);
     if (d->water <= 0) { d->fire = 0; if (!d->fault[F_WATER]) fault(d, F_WATER, 25, "The boiler is thirsty! Add water"); }
