@@ -314,6 +314,14 @@ static void rails(float s0, float s1, float step, int siding, uint32_t rail) {
         }
     }
 }
+static void supplies(float s, float side) { // where tenders are filled: a water crane whose arm swings over, and a heap of coal
+    Fr f = frame(s); if (afar(&f, 170)) return; static float swing; bool here = fabsf(D->s - 14.5f - s) < 24; float want = here && D->fillWater ? 1 : 0; if (here) swing += (want - swing) * .06f;
+    float a = here ? swing * 1.5f : 0, l = 2.9f * side, r = 2.8f, c = -cosf(a) * r, q = -sinf(a) * r * side; uint32_t iron = 0x2F5D50;
+    shadow(&f, -.4f, .4f, l - .4f, l + .4f, .02f, 3, .7f); ON(METAL, 1, post(&f, 0, l, -.3f, .5f, .3f, .24f, 0x3A3F40); post(&f, 0, l, .5f, 3.5f, .15f, .12f, iron); post(&f, 0, l, 3.5f, 3.75f, .2f, .1f, 0xC9A04A));
+    for (int i = 0; i < 2; i++) quad(at(&f, 0, l, 3.3f + i * .2f), at(&f, c, l + q, 3.3f + i * .2f), at(&f, c, l + q, 3.36f + i * .2f), at(&f, 0, l, 3.36f + i * .2f), iron); quad(at(&f, 0, l, 3.3f), at(&f, c, l + q, 3.3f), at(&f, c, l + q, 3.56f), at(&f, 0, l, 3.56f), iron); quad(at(&f, 0, l - .1f, 3.56f), at(&f, c, l + q - .1f, 3.56f), at(&f, c, l + q + .1f, 3.56f), at(&f, 0, l + .1f, 3.56f), shade(iron, 1.2f));
+    post(&f, c, l + q, 2.75f, 3.45f, .12f, .12f, 0x3A3634); if (here && D->fillWater && swing > .9f) post(&f, c, l + q, 1.9f, 2.75f, .09f, .07f, 0xBFE4F2);
+    float o = 4.3f * side; ON(WOOD, 1, box(&f, -10, -6, o - 1.1f, o + 1.1f, -.3f, .9f, 0x7A5A40)); ON(BALLAST, 1.2f, ball(&f, -8, o, .85f, 1.8f, 1, .8f, 0x3A3634));
+}
 static void station(const Mark *m, const Pal *P, float t, bool terminus) {
     Fr f = frame(m->s - 30); float side = SEA > 0 ? -1 : 1; uint32_t id = m->station; bool snow = D->q.weather == W_SNOW;
     static const uint32_t roofs[4] = {0xB3473B, 0x2F6E78, 0x6B4A86, 0xC07A2C};
@@ -334,7 +342,7 @@ static void station(const Mark *m, const Pal *P, float t, bool terminus) {
         Fr k = frame(m->s + 2.5f); box(&k, 0, .1f, 1.5f * side - .05f, 1.5f * side + .05f, 0, 3, 0x333333);
         for (int i = 0; i < 4; i++) quad(at(&k, 0, (1.2f + (i & 1) * .35f) * side, 2.6f + (i >> 1) * .35f), at(&k, 0, (1.55f + (i & 1) * .35f) * side, 2.6f + (i >> 1) * .35f), at(&k, 0, (1.55f + (i & 1) * .35f) * side, 2.95f + (i >> 1) * .35f), at(&k, 0, (1.2f + (i & 1) * .35f) * side, 2.95f + (i >> 1) * .35f), ((i ^ (i >> 1)) & 1) ? 0x202020 : 0xFFFFFF);
     }
-    (void)P;
+    (void)P; supplies(m->s - 14.5f, -side);
 }
 // ---- tunnels, bridges and crossings
 static const float ARCH[7][2] = {{-3.1f, -.3f}, {-3.1f, 3.3f}, {-2.0f, 4.9f}, {0, 5.5f}, {2.0f, 4.9f}, {3.1f, 3.3f}, {3.1f, -.3f}};
@@ -484,6 +492,7 @@ static void fitting(const Fr *f, float s, int kit) { // on the front of an engin
     else if (kit == KIT_BRUSH) for (int k = -1; k <= 1; k += 2) { box(f, s, s + .7f, k * .75f - .3f, k * .75f + .3f, .45f, .8f, 0x2F6E78); box(f, s + .05f, s + .65f, k * .75f - .28f, k * .75f + .28f, .02f, .45f, 0xE9B44A); }
 }
 // A whole engine standing at f, chimney forwards. Returns the length from buffer to buffer.
+static float COALS = 1; // how full the tender is
 static float engine_model(const Fr *f, int e, uint32_t body, uint32_t trim, uint32_t rim, float turn, int kit, float dirt) {
     const EngineDef *d = &ENGINES[e]; const char *w = d->wheels; int lead = (w[0] - '0') / 2, n = (w[2] - '0') / 2, trail = (w[4] - '0') / 2; bool tank = strchr(w, 'T') != NULL, saddle = strchr(w, 'S') != NULL;
     float R = d->mph >= 60 ? .85f : d->mph >= 45 ? .72f : d->mph >= 35 ? .62f : .55f, sp = 2 * R + .14f, W = lead * .9f + n * sp + trail * .9f, L = W + 1.2f; if (L < 5.4f) L = 5.4f;
@@ -502,7 +511,7 @@ static float engine_model(const Fr *f, int e, uint32_t body, uint32_t trim, uint
     box(f, cabf - .1f, cabf, -1.2f, 1.2f, p + 1.25f, p + 2.15f, shade(body, .8f)); MT = PLAIN; barrel(f, rear - .15f, cabf + .2f, 0, p + .82f, 1.92f, .79f, 2.35f, 8, 1, dark); for (int i = 0; i < 2; i++) { float x = i ? cabf : rear; quad(at(f, x, -1.2f, p + 2.12f), at(f, x, 1.2f, p + 2.12f), at(f, x, .75f, p + 2.58f), at(f, x, -.75f, p + 2.58f), shade(body, .9f)); } MT = GLOSS; for (int k = -1; k <= 1; k += 2) ON(GLOSS, 1, disc(f, cabf + .02f, k * .82f, p + 1.75f, .23f, 0xC9A04A); disc(f, cabf + .04f, k * .82f, p + 1.75f, .18f, 0x2C3A42)); MT = GLOSS;
     if (saddle) box(f, cabf + .3f, front - 1.6f, -r - .08f, r + .08f, by - .1f, by + r + .1f, body); else if (tank) for (int k = -1; k <= 1; k += 2) { box(f, cabf, front - 1.9f, k * 1.0f - .22f, k * 1.0f + .22f, p + .1f, p + 1.15f, body); box(f, cabf + .2f, front - 2.1f, k * 1.0f - .24f, k * 1.0f + .24f, p + .55f, p + .65f, trim); }
     box(f, front - .1f, front + .05f, -1.28f, 1.28f, p - .35f, p + .1f, 0xB4322A); for (int k = -1; k <= 1; k += 2) { barrel(f, front + .05f, front + .34f, k * .8f, p - .13f, .09f, 0, 6.28319f, 8, 1, dark); barrel(f, front + .3f, front + .37f, k * .8f, p - .13f, .22f, 0, 6.28319f, 12, 1, 0x6A6662); disc(f, front + .37f, k * .8f, p - .13f, .22f, 0x8A8682); box(f, front + .06f, front + .22f, k * .95f - .1f, k * .95f + .1f, p + .1f, p + .4f, 0xE6DCC0); disc(f, front + .23f, k * .95f, p + .25f, .075f, 0xFFF6D0); }
-    if (!tank) { float a = rear - .25f - tl + .25f, b = rear - .3f; box(f, a, b, -1.2f, 1.2f, p - .2f, p + 1.2f, body); box(f, a + .2f, b - .2f, -1.22f, 1.22f, p + .55f, p + .65f, trim); ON(BALLAST, 1.2f, ball(f, (a + b) / 2, 0, p + 1.15f, (b - a) / 2 - .15f, 1.0f, .5f, 0x3A3634)); MT = GLOSS; for (int i = 0; i < 3; i++) for (int k = -1; k <= 1; k += 2) wheel(f, a + .6f + i * 1.05f, k * .86f, .42f, turn * 1.5f, rim); }
+    if (!tank) { float a = rear - .25f - tl + .25f, b = rear - .3f; box(f, a, b, -1.2f, 1.2f, p - .2f, p + 1.2f, body); box(f, a + .2f, b - .2f, -1.22f, 1.22f, p + .55f, p + .65f, trim); ON(BALLAST, 1.2f, ball(f, (a + b) / 2, 0, p + .95f + .2f * COALS, ((b - a) / 2 - .15f) * (.7f + .3f * COALS), .75f + .25f * COALS, .16f + .4f * COALS, 0x3A3634)); MT = GLOSS; for (int i = 0; i < 3; i++) for (int k = -1; k <= 1; k += 2) wheel(f, a + .6f + i * 1.05f, k * .86f, .42f, turn * 1.5f, rim); }
     MT = PLAIN; fitting(f, front + .3f, kit); return L + tl;
 }
 static void waver(const Fr *f, float s, float l, float h, uint32_t coat, float wave) {
@@ -860,6 +869,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         if (fabsf(k - cab) < 13) for (int j = -1; j <= 1; j += 2) box(&f, .06f, .26f, j * .72f - .16f, j * .72f + .16f, -.03f, .03f, 0x4A3A32); LIT = 1; // chairs
     }
     uint32_t rail = d->q.weather == W_SUNSET ? 0xC8A888 : 0x8E9296;
+    COALS = d->coal / d->coalMax; if (d->shunt) supplies(YARD0 - 44.5f, -1);
     if (d->shunt) for (int k = 0; k < 3; k++) { rails(k == 2 ? (rear ? cab - 200 : cab - 14) : YARD0, YARD0 + YARD_END + 2, 5, k, rail); Fr f = frame(YARD0 + YARD_END + 1); float o = siding_off(k, YARD_END); box(&f, 0, .6f, o - 1.3f, o + 1.3f, .7f, 1.4f, 0xC23A30); box(&f, .6f, 2, o - .9f, o + .9f, 0, 1.2f, 0x55504A); }
     else if (rear) { rails(cab - 60, cab + 14, 5, -1, rail); rails(cab - 240, cab - 60, 15, -1, rail); }
     else { rails(cab - 14, cab + 60, 5, -1, rail); rails(cab + 60, cab + 240, 15, -1, rail); }

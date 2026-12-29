@@ -29,6 +29,7 @@ static void autodrive(Drive *d) {
     d->regulator = err > 0.2f ? fminf(d->q.type == Q_SPECIAL || d->q.type == Q_CARGO ? .6f : 1, err * 0.4f + 0.15f) : 0;
     d->brake = err < -0.1f ? fminf(0.6f, -err * 0.7f) : (target < 0.2f ? 0.5f : 0);
     d->injector = d->water < 0.5f; if (d->fire < 0.7f) drive_shovel(d);
+    if (drive_can_fill(d) && d->boarding >= -1) { bool start = d->s < 65; if (start || d->boarding >= 0) { d->fillCoal |= d->coal < d->coalMax * .97f; d->fillWater |= d->tank < d->tankMax * .97f; } if (start && (d->fillCoal || d->fillWater)) { d->regulator = 0; d->brake = 1; } }
 }
 static void go(Drive *d, int dir, float target, float slow) { // shunt to a position
     for (int i = 0; i < 60 * 400; i++) {
@@ -88,6 +89,7 @@ int main(void) { setvbuf(stdout, NULL, _IONBF, 0);
     // Every yard can be solved.
     for (int seed = 1; seed < 30; seed++) {
         g.quest[0] = (Quest){.live = 1, .type = Q_SHUNT, .line = 0, .from = 0, .to = 1, .seed = seed * 7919}; drive_start(&d, &g, 0, seed % N_ENGINES);
+        assert(drive_can_fill(&d)); d.fillCoal = d.fillWater = true; for (int i = 0; i < 480; i++) drive_step(&d, 1 / 60.f);
         for (int pass = 0; pass < 12 && d.state != D_DONE; pass++) {
             int w = -1; for (int i = 0; i < d.nw; i++) if (d.wag[i].want && d.wag[i].siding != d.wag[i].want - 1) { w = i; break; }
             if (w < 0) break;
@@ -108,5 +110,13 @@ int main(void) { setvbuf(stdout, NULL, _IONBF, 0);
     g.quest[0] = (Quest){.live = 1, .type = Q_RESCUE, .line = 0, .from = 0, .to = 2, .seed = 9}; drive_start(&d, &g, 0, 4);
     for (int i = 0; i < 60 * 400 && d.stage != R_LIFT; i++) { d.regulator = .6f; d.brake = 0; if (d.fire < .7f) drive_shovel(&d); d.injector = d.water < .5f; drive_step(&d, 1 / 60.f); }
     assert(d.stage == R_LIFT && d.fault[F_BUMP] > 5);
+    // Coal and water: what leaves the tender arrives in the engine, and it only fills beside a platform.
+    g.quest[0] = (Quest){.live = 1, .type = Q_PASSENGER, .line = 0, .from = 0, .to = 2, .seed = 9}; drive_start(&d, &g, 0, 0); d.fire = .3f; d.water = .4f; float c0 = d.coal, t0 = d.tank;
+    assert(drive_shovel(&d) && d.coal == c0 - 1 && fabsf(d.fire - .44f) < .001f && !drive_shovel(&d));
+    d.injector = true; for (int i = 0; i < 120; i++) drive_step(&d, 1 / 60.f); assert(fabsf((t0 - d.tank) - (d.water - .4f)) < .001f && t0 - d.tank > .08f); d.injector = false;
+    assert(drive_can_fill(&d)); d.fillCoal = d.fillWater = true; for (int i = 0; i < 60 * 9; i++) drive_step(&d, 1 / 60.f); assert(d.coal == d.coalMax && d.tank == d.tankMax && !d.fillCoal && !d.fillWater);
+    d.s = 300; assert(!drive_can_fill(&d)); d.coal = 5; d.fillCoal = true; drive_step(&d, 1 / 60.f); assert(!d.fillCoal && d.coal < 5.01f);
+    d.fire = .98f; d.shovel = 0; assert(!drive_shovel(&d) && d.coal > 4.9f); // a full fire wastes nothing
+    d.coal = 0; d.tank = 0; d.fire = 0; d.water = .5f; float late = d.time; for (int i = 0; i < 60 * 5; i++) drive_step(&d, 1 / 60.f); assert(d.coal >= 6 && d.tank > .4f && d.pressure > 100 && d.time > late + 25); // help arrives
     puts("drive ok"); return 0;
 }

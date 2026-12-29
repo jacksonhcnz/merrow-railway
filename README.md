@@ -24,7 +24,7 @@ the time in hand. It turns amber for the last minute, and red if you are late.
 
 | Control | Action |
 |---|---|
-| Touch the desk | Swing the regulator, brake and reverser levers; pull the whistle cord; top up the fire and water beside their gauges |
+| Touch the desk | Swing the regulator, brake and reverser levers; pull the whistle cord; move coal and water from the tender; tap Fill at a station |
 | Tap the folded map | Spread it out or fold it away; the train keeps going |
 | Tap the job card | Read it up close, and pause |
 | D-pad up / down | Regulator |
@@ -36,6 +36,13 @@ the time in hand. It turns amber for the last minute, and red if you are late.
 | Circle Pad | Turn your head |
 | SELECT | Open or fold the map; uncouple (shunting) |
 | START | Job card and pause |
+
+## Coal and water
+The tender carries coal for the fire and water for the boiler. Shovel coal across (Y) to make steam, and hold
+Water (X) to top up the boiler. Cold water cools the boiler a little, so add it a bit at a time. Each job starts with the
+tender about half full. While standing at any station, or on the way in to the yard, tap **Fill** on the tender to load up.
+Tank engines carry less than engines with a tender. If you run right out, a signalman brings some along, which takes time.
+The helper in the options can do all of this for you.
 
 Every stretch of line has its own tunnels, bridges and level crossings, always in the same
 places. Whistle at the yellow W board before a crossing. Some bridges have a lower speed limit.

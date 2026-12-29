@@ -86,15 +86,19 @@ static void setup_yard(Drive *d) {
     if (puzzle == 0) d->wag[0].want = d->wag[3].want = 3;      // both near wagons to the straight road
     else if (puzzle == 1) d->wag[1].want = d->wag[3].want = 3; // one is buried behind another
     else { d->wag[0].want = 2; d->wag[3].want = 3; }           // the order matters
-    d->par = 300;
+    d->par = 306;
     say(d, "Move each marked wagon to its siding", "");
 }
+static uint32_t hsh_level(uint32_t x) { x ^= x >> 15; x *= 0x2C1B3C6Du; x ^= x >> 12; return x; }
 void drive_start(Drive *d, const Game *g, int qi, int e) {
     memset(d, 0, sizeof *d);
     d->q = g->quest[qi]; d->engine = e; d->useful = g->eng[e].useful; d->kit = g->eng[e].kit; for (int i = 0; i < 3; i++) d->paint[i] = engine_paint(g, e, i);
     d->reverser = 1; d->pressure = 190; d->water = 0.85f; d->fire = 0.7f; d->boarding = -1; d->brake = 1;
     const Quest *q = &d->q; const LineDef *L = &LINES[q->line];
     uint32_t r = q->seed;
+    // Tank engines carry less than those with a tender, and big engines carry most. Everyone starts about half full.
+    bool tender = !strchr(ENGINES[e].wheels, 'T'), big = ENGINES[e].mass > 80; float k0 = .4f + (hsh_level(r) & 63) / 256.f, k1 = .4f + (hsh_level(r) >> 8 & 63) / 256.f;
+    d->coalMax = !tender ? 20 : big ? 32 : 26; d->tankMax = !tender ? 1.8f : big ? 3 : 2.4f; d->coal = floorf(d->coalMax * k0); d->tank = d->tankMax * k1;
     d->shunt = q->type == Q_SHUNT;
     if (d->shunt) setup_yard(d);
     else {
@@ -128,10 +132,10 @@ void drive_start(Drive *d, const Game *g, int qi, int e) {
             add(d, M_STATION, s, stop, L->st[st + dir]);
             d->par += len / (0.70f * LIMITS[lim] / MPH) + (stop ? 24 : 4) + (S->signal || q->type == Q_EXPRESS ? 14 : 0);
         }
-        d->par += 12; d->len = s + 140; d->s = 60;
+        d->par += 18; d->len = s + 140; d->s = 60;
         static const int wg[N_QTYPES] = {4, 9, 0, 4, 5, 0};
         d->wagons = wg[q->type]; d->loadMass = d->wagons * (q->type == Q_CARGO ? 17 : 19);
-        say(d, "Whistle, then away you go!", "");
+        say(d, "Fill up, whistle, then away you go!", "");
     }
     for (int i = 1; i < d->nm; i++) for (int k = i; k > 1 && d->mark[k].s < d->mark[k - 1].s; k--) { Mark t = d->mark[k]; d->mark[k] = d->mark[k - 1]; d->mark[k - 1] = t; }
     d->limit = 20;
@@ -147,7 +151,32 @@ void drive_start(Drive *d, const Game *g, int qi, int e) {
         x += sinf(h) * STEP; z += cosf(h) * STEP; y += g0 * STEP; h += k * STEP;
     }
 }
-void drive_shovel(Drive *d) { if (d->shovel <= 0) { d->fire = cl(d->fire + 0.14f, 0, 1); d->shovel = 0.55f; } }
+bool drive_shovel(Drive *d) {
+    if (d->shovel > 0) return false;
+    if (d->coal < 1) { if (d->msgT <= 0) say(d, "No coal left! Fill up at a station", ""); return false; }
+    if (d->fire > .93f) { if (d->msgT <= 0) say(d, "The fire is full. Save your coal", ""); return false; }
+    d->coal--; d->fire = cl(d->fire + 0.14f, 0, 1); d->shovel = 0.55f; return true;
+}
+bool drive_can_fill(const Drive *d) {
+    if (fabsf(d->v) > .1f || d->state == D_DONE || (d->rescue && d->stage == R_LIFT)) return false;
+    if (d->shunt) return d->s < YARD0 - 5; // the lead into the yard
+    for (int i = 0; i < d->nm; i++) if (d->mark[i].type == M_STATION && fabsf(d->mark[i].s - d->s) < 22) return true;
+    return false;
+}
+static void step_supplies(Drive *d, float dt, float use) {
+    float in = d->injector ? dt * .045f : 0; if (in > 1 - d->water) in = 1 - d->water; if (in > d->tank) in = d->tank;
+    if (d->injector && d->tank <= 0 && d->msgT <= 0) say(d, "No water left! Fill up at a station", "");
+    d->tank -= in; d->water = cl(d->water - dt * use * .014f + in, 0, 1); d->pressure -= in * 48;
+    if ((d->fillCoal || d->fillWater) && !drive_can_fill(d)) d->fillCoal = d->fillWater = false;
+    if (d->fillCoal && (d->coal += d->coalMax * dt / 8) >= d->coalMax) { d->coal = d->coalMax; d->fillCoal = false; }
+    if (d->fillWater && (d->tank += d->tankMax * dt / 7) >= d->tankMax) { d->tank = d->tankMax; d->fillWater = false; }
+    bool lc = d->coal < d->coalMax * .2f, lw = d->tank < d->tankMax * .2f;
+    if (lc && !d->lowCoal) say(d, "Coal is low. Fill up at a station", ""); else if (lw && !d->lowTank) say(d, "Water is low. Fill up at a station", "");
+    d->lowCoal = lc; d->lowTank = lw;
+    // Nobody is left stranded: help comes along the line, but it takes a while.
+    bool dry = (d->coal < 1 && d->fire < .05f) || (d->tank <= 0 && d->water <= .02f); d->dry = dry ? d->dry + dt : 0;
+    if (d->dry > 4) { d->dry = 0; d->time += 25; if (d->coal < 6) d->coal = 6; if (d->tank < .5f) d->tank = .5f; if (d->water < .3f) d->water = .3f; if (d->fire < .4f) d->fire = .4f; if (d->pressure < 110) d->pressure = 110; say(d, "A kind signalman brings coal and water", ""); }
+}
 
 static void finish(Drive *d) {
     float t = 0;
@@ -321,9 +350,9 @@ void drive_step(Drive *d, float dt) {
     // Boiler
     float sp = fabsf(d->v), use = d->regulator * (0.25f + sp * 0.06f) * (d->reverser ? 1 : 0);
     d->fire = cl(d->fire - dt * (0.006f + 0.007f * use), 0, 1);
-    d->pressure += dt * (d->fire * 5.0f - use * 4.2f - 0.9f - (d->injector ? 2.2f : 0));
+    d->pressure += dt * (d->fire * 5.0f - use * 4.2f - 0.9f);
     d->pressure = cl(d->pressure, 20, 220);
-    d->water = cl(d->water - dt * use * 0.0065f + (d->injector ? dt * 0.045f : 0), 0, 1);
+    step_supplies(d, dt, use);
     if (d->water <= 0) { d->fire = 0; if (!d->fault[F_WATER]) fault(d, F_WATER, 25, "The boiler is thirsty! Add water"); }
     // Motion
     float mass = E->mass + d->loadMass + d->coupled * 14.0f;

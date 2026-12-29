@@ -27,7 +27,7 @@ typedef enum { D_RUN, D_DONE } DState;
 typedef enum { F_SPEED, F_SIGNAL, F_STATION, F_ROUGH, F_LATE, F_BUMP, F_WHISTLE, F_WATER, F_STUCK, N_FAULTS } Fault;
 typedef struct {
     // inputs, set by the player each frame
-    float regulator, brake; int reverser; bool injector, whistle; int points[2]; // points: 1 = diverge
+    float regulator, brake; int reverser; bool injector, whistle, fillCoal, fillWater; int points[2]; // points: 1 = diverge
     float craneX, craneY; bool craneHook; // crane: -1..1 across and up, and hook on
     // state
     uint32_t paint[3]; int kit; Drift drift[MAX_DRIFTS]; int nd; float stuck, spray;
@@ -35,7 +35,8 @@ typedef struct {
     float hx, hvx, hy, hvy, sway, swayV, reach; // hook across, height, swing, and how far out it is
     Quest q; int engine; float useful;
     Samp samp[MAX_SAMP]; int ns; float len, s, v, acc;
-    float pressure, water, fire, shovel, wheel;
+    float pressure, water, fire, shovel, wheel;     // water and fire: 0..1, in the boiler and firebox
+    float coal, coalMax, tank, tankMax, dry; bool lowCoal, lowTank; // in the tender: shovelfuls, and boilerfuls
     Mark mark[MAX_MARKS]; int nm; int next; Feat feat[MAX_FEATS]; int nf;
     int sec[4]; float secStart[5]; int nsec; int limit;
     float time, par, board; int boarding, ready; // mark index being served, or -1
@@ -47,7 +48,8 @@ typedef struct {
 } Drive;
 void  drive_start(Drive *d, const Game *g, int quest, int engine);
 void  drive_step(Drive *d, float dt);
-void  drive_shovel(Drive *d);
+bool  drive_shovel(Drive *d);                     // true if coal went on
+bool  drive_can_fill(const Drive *d);             // standing by a water crane and coal heap
 void  drive_uncouple(Drive *d);
 bool  drive_toggle_points(Drive *d, int i);
 Samp  drive_at(const Drive *d, float s);
