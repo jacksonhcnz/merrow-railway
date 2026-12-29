@@ -6,14 +6,18 @@
 static Vert v[MAX_VERTS]; static Game g; static Drive d;
 int main(void) {
     int worst = 0; long sum = 0, n = 0; Camera c; game_new(&g, 1);
-    for (int l = 0; l < N_LINES; l++) for (int t = 0; t < N_QTYPES; t++) for (int w = 0; w < 4; w++) {
+    for (int l = 0; l < N_LINES; l++) for (int t = 0; t < N_QTYPES; t++) for (int w = 0; w < N_WEATHERS; w++) {
         for (int s = 0; s < 4; s++) g.line[l].sec[s].signal = 1;
         g.quest[0] = (Quest){.live = 1, .type = t, .line = l, .from = 0, .to = 2, .weather = w, .seed = 99 + w + t * 5};
-        drive_start(&d, &g, 0, t);
-        for (float s = 20; s < d.len; s += 55) for (int k = -1; k <= 3; k++) { if (k == 0 && s > 400) continue;
+        for (int e = 0; e < N_ENGINES; e++) g.eng[e].kit = kit_for(w); drive_start(&d, &g, 0, t); if (d.rescue) d.stage = w % 2 ? R_PUSH : R_HOME;
+        for (float s = 20; s < d.len; s += 80) for (int k = -1; k <= 3; k++) { if (k == 0 && s > 400) continue;
             d.s = s; d.regulator = 1; int m = scene_build(v, MAX_VERTS, &d, k > 1 ? k * 2 - 5 : k, k > 1, 0, s, &c); if (m > worst) worst = m; sum += m; n++;
             assert(m < MAX_VERTS - 24 && m % 3 == 0 && c.sky % 3 == 0); for (int i = 0; i < m; i += 7) assert(isfinite(v[i].x + v[i].y + v[i].z));
         }
     }
+    // The crane at work, and the roundhouse.
+    for (int l = 0; l < N_LINES; l++) for (int story = 0; story < 3; story++) { g.quest[0] = (Quest){.live = 1, .type = Q_RESCUE, .line = l, .from = 0, .to = 2, .story = story, .seed = 5 + l}; drive_start(&d, &g, 0, 7); d.stage = R_LIFT; d.s = d.site - 15; for (int i = 0; i < 6; i++) { d.hx = i - 3; d.cur = i & 1; d.load = i > 2 ? d.cur : -1; int m = scene_build(v, MAX_VERTS, &d, 0, 0, 0, i, &c); if (m > worst) worst = m; assert(m < MAX_VERTS - 24 && m % 3 == 0); } }
+    int most = 0; for (int own = 0; own < 2; own++) for (int e = -1; e < N_ENGINES; e++) for (int i = 0; i <= 4; i++) { for (int k = 0; k < N_ENGINES; k++) { g.eng[k].owned = own; g.care[k].clean = 100; } int m = scene_round(v, MAX_VERTS, &g, e, i / 4.f, i, i, &c); if (m > most) most = m; assert(m < MAX_VERTS - 24 && m % 3 == 0); for (int k = 0; k < m; k += 5) assert(isfinite(v[k].x + v[k].y + v[k].z)); }
+    printf("roundhouse: at most %d vertices\n", most);
     printf("scene ok: %ld views, average %ld vertices, worst %d of %d\n", n, sum / n, worst, MAX_VERTS); return 0;
 }

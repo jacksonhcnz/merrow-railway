@@ -7,18 +7,32 @@
 #define MAX_WAG 8
 #define MPH 2.23694f
 typedef struct { float x, y, z, h; } Samp;           // world position, heading
-typedef enum { M_LIMIT, M_SIGNAL, M_STATION, M_WHISTLE } MarkType;
+typedef enum { M_LIMIT, M_SIGNAL, M_STATION, M_WHISTLE, M_CRANE, M_SITE } MarkType;
 typedef struct { uint8_t type, done, clear, station; int value; float s, wait; } Mark;
 typedef enum { FT_TUNNEL, FT_BRIDGE, FT_CROSSING } FeatType;
 typedef struct { uint8_t type, style; float s0, s1; } Feat; // something the line passes through or over
 #define MAX_FEATS 8
 typedef struct { float s; int8_t siding; uint8_t color, want; } Wagon; // s = near end; siding -1 = coupled; want 0 none, else siding+1
+typedef struct { float s; uint8_t done; } Drift;     // deep snow across the rails
+#define DRIFT_LEN 14.0f
+#define MAX_DRIFTS 8
+// A rescue: fetch the crane, push it to the red flag, lift each stray back, take everyone home.
+typedef enum { R_FETCH, R_PUSH, R_LIFT, R_COUPLE, R_HOME } Rescue;
+typedef struct { uint8_t kind, on; float s, lat, h, tilt; } Stray; // kind 0-3 wagon, 4 coach, 5 little engine
+#define N_STRAYS 2
+#define CRANE_LEN 13.0f
+#define PIVOT 6.5f       // the jib turns this far back from the front of the crane
+#define HOOK_TO_BASE 3.6f // from the hook down to the wheels of what it carries
 typedef enum { D_RUN, D_DONE } DState;
-typedef enum { F_SPEED, F_SIGNAL, F_STATION, F_ROUGH, F_LATE, F_BUMP, F_WHISTLE, F_WATER, N_FAULTS } Fault;
+typedef enum { F_SPEED, F_SIGNAL, F_STATION, F_ROUGH, F_LATE, F_BUMP, F_WHISTLE, F_WATER, F_STUCK, N_FAULTS } Fault;
 typedef struct {
     // inputs, set by the player each frame
     float regulator, brake; int reverser; bool injector, whistle; int points[2]; // points: 1 = diverge
+    float craneX, craneY; bool craneHook; // crane: -1..1 across and up, and hook on
     // state
+    uint32_t paint[3]; int kit; Drift drift[MAX_DRIFTS]; int nd; float stuck, spray;
+    bool rescue; Rescue stage; float craneS, site; Stray stray[N_STRAYS]; int cur, load; // load: stray on the hook, or -1
+    float hx, hvx, hy, hvy, sway, swayV, reach; // hook across, height, swing, and how far out it is
     Quest q; int engine; float useful;
     Samp samp[MAX_SAMP]; int ns; float len, s, v, acc;
     float pressure, water, fire, shovel, wheel;
@@ -40,6 +54,7 @@ Samp  drive_at(const Drive *d, float s);
 bool  drive_in_tunnel(const Drive *d, float s);
 float siding_off(int siding, float s);
 int   drive_siding(const Drive *d);
+bool  crane_can_hook(const Drive *d);
 float consist_front(const Drive *d);
 const char *fault_name(int f);
 extern const char *const WAGON_NAMES[4];

@@ -13,7 +13,7 @@ you need `sdmc:/3ds/dspfirm.cdc` (dump it once with the DSP1 homebrew app);
 without it the game is silent.
 
 The main menu has three save slots, kept in `/3ds/merrow-railway/`. A save from
-version 0.1.0 becomes slot 1. The gear opens the options: music, sounds, and a
+version 0.1.0 becomes slot 1, and older saves are brought up to date when loaded. The gear opens the options: music, sounds, and a
 helper who looks after the coal and water for you.
 
 ## In the cab
@@ -34,6 +34,32 @@ Every stretch of line has its own tunnels, bridges and level crossings, always i
 places. Whistle at the yellow W board before a crossing. Some bridges have a lower speed limit.
 The strip at the top of the touch screen shows what is coming: brown for a tunnel, blue for a
 bridge, a red cross for a crossing.
+
+## Quests
+Passenger, cargo, shunting, express and special runs, plus **rescues**: some trucks, coaches or a little
+engine have rolled off into something soft. Fetch Derrick the crane, push him to the red flag, swing the
+hook over, lift each one back on to the rails, then take everyone home. Nobody is ever hurt.
+
+Crane: D-pad or the touch buttons swing the jib and move the hook. A hooks on. Lower gently.
+
+## Milestones
+Engines and lines are not bought. They arrive when enough different engines have been First Rate and
+enough quests of the right kinds are finished (a score of 40 or more counts). The Lines tab and each locked engine show what is
+left. Money pays for track, signals, servicing and daily running.
+
+## Weather
+| Weather | Fit this | Without it |
+|---|---|---|
+| Snow | Snow plough | Drifts stop you until the crew dig you out |
+| Fog | Fog lamp | You see much less of what is ahead |
+| Fallen leaves | Rail brushes | Wheels slip and brakes are weak |
+
+Weather also visits whole lines for a day, with a day's warning on the Lines tab. Engines there run slowly
+unless one has the right fitting. On a fine day a fitting is just extra weight.
+
+## Roundhouse
+The Engines tab shows every engine in its stall. Tap one to bring it out on the turntable, then clean it,
+oil it or paint its body, trim and wheels.
 
 On the island: L / R change tab, X changes speed, START saves and returns to the title.
 

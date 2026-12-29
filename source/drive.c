@@ -7,7 +7,7 @@ static float cl(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 static void say(Drive *d, const char *a, const char *b) { snprintf(d->msg, sizeof d->msg, "%s%s", a, b); d->msgT = 4; }
 static void fault(Drive *d, Fault f, float pts, const char *why) { d->fault[f] += pts; if (why) say(d, why, ""); }
 const char *fault_name(int f) {
-    static const char *const n[N_FAULTS] = {"Too fast for the signs", "Passed a red signal", "Station stops", "Rough handling", "Running late", "Bumped wagons", "Forgot to whistle", "Ran out of water"};
+    static const char *const n[N_FAULTS] = {"Too fast for the signs", "Passed a red signal", "Station stops", "Rough handling", "Running late", "Bumped wagons", "Forgot to whistle", "Ran out of water", "Stuck in the snow"};
     return n[f];
 }
 Samp drive_at(const Drive *d, float s) {
@@ -25,7 +25,7 @@ float siding_off(int k, float s) {
     return k == 0 ? -9.0f * t : k == 1 ? -4.5f * t : 0;
 }
 int drive_siding(const Drive *d) { return d->points[0] ? 0 : d->points[1] ? 1 : 2; }
-float consist_front(const Drive *d) { return d->s + d->coupled * WAGON_LEN; }
+float consist_front(const Drive *d) { return d->s + d->coupled * WAGON_LEN + (d->rescue && d->stage > R_FETCH ? CRANE_LEN : 0) + (d->rescue && d->stage == R_HOME ? N_STRAYS * WAGON_LEN : 0); }
 
 bool drive_in_tunnel(const Drive *d, float s) {
     for (int i = 0; i < d->nf; i++) if (d->feat[i].type == FT_TUNNEL && s > d->feat[i].s0 && s < d->feat[i].s1) return true;
@@ -50,6 +50,29 @@ static void section_features(Drive *d, int line, int sec, float s, float len, in
         d->feat[d->nf++] = (Feat){g.type, g.style, s + (dir > 0 ? g.s0 : len - g.s1), s + (dir > 0 ? g.s1 : len - g.s0)};
     }
 }
+// True if s0..s1 is open track: no tunnel, bridge, crossing, sign or signal in the way.
+static bool open_track(const Drive *d, float s0, float s1) {
+    for (int i = 0; i < d->nf; i++) if (s1 > d->feat[i].s0 - 6 && s0 < d->feat[i].s1 + 6) return false;
+    for (int i = 0; i < d->nm; i++) if (d->mark[i].s > s0 && d->mark[i].s < s1) return false;
+    return true;
+}
+static void setup_drifts(Drive *d, float s, float len, uint32_t *r) { // up to two per section
+    for (int n = 0; n < 2 && d->nd < MAX_DRIFTS; n++) for (int t = 0; t < 12; t++) {
+        float a = s + (n ? len / 2 : 110) + rndf(r) * (len / 2 - 150);
+        if (open_track(d, a - 6, a + DRIFT_LEN + 6)) { d->drift[d->nd++] = (Drift){a, 0}; d->par += 6; break; }
+    }
+}
+static void setup_rescue(Drive *d, float s, float len, uint32_t *r) {
+    static const uint8_t kinds[3][N_STRAYS] = {{2, 3}, {4, 4}, {5, 0}};
+    d->rescue = true; d->load = -1; d->cur = N_STRAYS - 1; d->hy = 7; d->reach = 14; d->craneS = 125;
+    float best = 0, seen = 0; // pick at random among the clear places near the middle of the section
+    for (float a = s + 170; a < s + len - 180; a += 5) if (open_track(d, a - CRANE_LEN - 14, a + N_STRAYS * WAGON_LEN + 8) && rndf(r) * ++seen < 1) best = a;
+    d->site = best > 0 ? best : s + len / 2;
+    float side = rnd(r) & 1 ? 1 : -1;
+    for (int i = 0; i < N_STRAYS; i++) d->stray[i] = (Stray){.kind = kinds[d->q.story % 3][i], .s = d->site + i * WAGON_LEN, .lat = side * (3.9f + .5f * rndf(r)), .h = -.45f, .tilt = -side * (.22f + .1f * rndf(r))};
+    add(d, M_CRANE, d->craneS, 0, 0); add(d, M_SITE, d->site - 2 - CRANE_LEN, 0, 0);
+    d->par += 150;
+}
 static void setup_yard(Drive *d) {
     uint32_t r = d->q.seed;
     d->len = YARD0 + 260; d->s = YARD0 - 30; d->nw = 6; d->keep = 0; d->wagons = 0;
@@ -68,7 +91,7 @@ static void setup_yard(Drive *d) {
 }
 void drive_start(Drive *d, const Game *g, int qi, int e) {
     memset(d, 0, sizeof *d);
-    d->q = g->quest[qi]; d->engine = e; d->useful = g->eng[e].useful;
+    d->q = g->quest[qi]; d->engine = e; d->useful = g->eng[e].useful; d->kit = g->eng[e].kit; for (int i = 0; i < 3; i++) d->paint[i] = engine_paint(g, e, i);
     d->reverser = 1; d->pressure = 190; d->water = 0.85f; d->fire = 0.7f; d->boarding = -1; d->brake = 1;
     const Quest *q = &d->q; const LineDef *L = &LINES[q->line];
     uint32_t r = q->seed;
@@ -97,14 +120,16 @@ void drive_start(Drive *d, const Game *g, int qi, int e) {
             // Signals stand clear of tunnels and bridges, and of their speed signs.
             for (int i = d->nf - 1; i >= first; i--) if (sig > d->feat[i].s0 - 45 && sig < d->feat[i].s1 + 25) sig = d->feat[i].s0 - 45;
             if (S->signal || q->type == Q_EXPRESS) { add(d, M_SIGNAL, sig, 0, 0); d->mark[d->nm - 1].clear = (rnd(&r) % 3) == 0; }
+            if (q->weather == W_SNOW) setup_drifts(d, s, len, &r);
+            if (q->type == Q_RESCUE && st + dir == q->to) setup_rescue(d, s, len, &r);
             s += len;
             bool stop = q->type != Q_EXPRESS || st + dir == q->to;
-            if (q->type == Q_CARGO && st + dir != q->to) stop = false;
+            if ((q->type == Q_CARGO || q->type == Q_RESCUE) && st + dir != q->to) stop = false;
             add(d, M_STATION, s, stop, L->st[st + dir]);
             d->par += len / (0.70f * LIMITS[lim] / MPH) + (stop ? 24 : 4) + (S->signal || q->type == Q_EXPRESS ? 14 : 0);
         }
         d->par += 12; d->len = s + 140; d->s = 60;
-        static const int wg[N_QTYPES] = {4, 9, 0, 4, 5};
+        static const int wg[N_QTYPES] = {4, 9, 0, 4, 5, 0};
         d->wagons = wg[q->type]; d->loadMass = d->wagons * (q->type == Q_CARGO ? 17 : 19);
         say(d, "Whistle, then away you go!", "");
     }
@@ -127,7 +152,7 @@ void drive_shovel(Drive *d) { if (d->shovel <= 0) { d->fire = cl(d->fire + 0.14f
 static void finish(Drive *d) {
     float t = 0;
     float late = d->time - d->par; if (late > 0) d->fault[F_LATE] += cl(late * (d->shunt ? 0.15f : 0.35f), 0, 30);
-    static const float cap[N_FAULTS] = {40, 60, 60, 35, 30, 40, 16, 40};
+    static const float cap[N_FAULTS] = {40, 60, 60, 35, 30, 40, 16, 40, 40};
     for (int i = 0; i < N_FAULTS; i++) { d->fault[i] = cl(d->fault[i], 0, cap[i]); t += d->fault[i]; }
     d->score = (int)cl(100 - t + 0.5f, 0, 100); d->state = D_DONE;
 }
@@ -156,7 +181,7 @@ static void step_yard(Drive *d, float olds) {
         int hit = -1;
         for (int i = 0; i < d->nw; i++) if (d->wag[i].siding == k && d->wag[i].s > olds - 1 && (hit < 0 || d->wag[i].s < d->wag[hit].s)) hit = i;
         if (hit >= 0 && d->v > 0 && f >= d->wag[hit].s) {
-            if (d->v * MPH > 4.5f) { fault(d, F_BUMP, cl((d->v * MPH - 4.5f) * 2.5f, 2, 20), "Ouch! Couple below 4 mph"); d->bumped = true; }
+            if (d->v * MPH > 4.5f) { fault(d, F_BUMP, cl((d->v * MPH - 4.5f) * 2.5f, 2, 20), "Bump! Couple below 4 mph"); d->bumped = true; }
             else say(d, "Coupled up", "");
             d->s -= f - d->wag[hit].s; d->v *= 0.3f;
             // Everything standing in contact comes too.
@@ -182,6 +207,70 @@ static void step_yard(Drive *d, float olds) {
         if (ok && fabsf(d->v) < 0.2f) finish(d);
     }
 }
+// ---------------------------------------------------------------- the crane
+static bool over(const Drive *d) { return fabsf(d->hx + d->sway - d->stray[d->cur].lat) < .8f; }
+bool crane_can_hook(const Drive *d) { return d->load < 0 && over(d) && d->hy - d->stray[d->cur].h - HOOK_TO_BASE < .45f; }
+static void step_crane(Drive *d, float dt) {
+    Stray *v = &d->stray[d->cur]; bool full = d->load >= 0;
+    float dist = v->s + WAGON_LEN / 2 - (d->s + CRANE_LEN - PIVOT); d->reach += cl(dist - d->reach, -3 * dt, 3 * dt);
+    float ax = cl((d->craneX * 1.8f - d->hvx) * 3, -1.3f, 1.3f); d->hvx += ax * dt; d->hx += d->hvx * dt;
+    if (fabsf(d->hx) > 6) { d->hx = d->hx > 0 ? 6 : -6; d->hvx = 0; }
+    d->swayV += (-2.2f * d->sway - 1.1f * d->swayV - ax * .55f) * dt; d->sway += d->swayV * dt;
+    d->hvy += cl((d->craneY * 1.6f - d->hvy) * 4, -1.6f, 1.6f) * dt; d->hy = cl(d->hy + d->hvy * dt, 1, 9);
+    if (d->hy >= 9 && d->hvy > 0) d->hvy = 0;
+    if (!full) {
+        float roof = v->h + HOOK_TO_BASE - .1f;
+        if (fabsf(d->hx + d->sway - v->lat) < 1.5f && d->hy < roof) { d->hy = roof; if (d->hvy < 0) d->hvy = 0; }
+        if (d->craneHook) {
+            if (crane_can_hook(d)) { d->load = d->cur; d->hvy = 0; say(d, "Hooked on! Now lift", ""); }
+            else say(d, over(d) ? "A little lower" : d->hx + d->sway < v->lat ? "Swing to the right" : "Swing to the left", "");
+        }
+    } else {
+        v->lat = d->hx + d->sway; v->h = d->hy - HOOK_TO_BASE; v->tilt *= expf(-dt * 1.6f);
+        bool track = fabsf(v->lat) < 2.4f; float floor_ = track ? 0 : -.45f;
+        if (v->h <= floor_) {
+            bool bump = d->hvy < -1.05f; v->h = floor_; d->hy = floor_ + HOOK_TO_BASE; if (d->hvy < 0) d->hvy = 0;
+            if (bump) { d->bumped = true; fault(d, F_BUMP, 4, "Bump! Lower it softly"); }
+            if (fabsf(v->lat) < .6f) { // the crew guide the wheels on and let go
+                v->lat = v->h = v->tilt = 0; v->on = 1; d->load = -1; d->cur--;
+                if (!bump) say(d, "Back on the rails! Hooray!", "");
+                if (d->cur < 0) { d->cur = 0; d->stage = R_COUPLE; d->hx = d->hvx = d->sway = d->swayV = 0; d->hy = 7; for (int i = 0; i < d->nm; i++) if (d->mark[i].type == M_SITE) d->mark[i].done = 1; if (!bump) say(d, "All back on! Now couple up gently", ""); }
+            } else if (d->craneY < 0 && d->msgT <= 0) say(d, track ? "Nearly! Line it up with the rails" : "That is the grass. Try the rails", "");
+        }
+    }
+}
+static void nudge(Drive *d, float at, const char *ok) { // couple up to something standing at `at`
+    if (d->v * MPH > 4.5f) { fault(d, F_BUMP, cl((d->v * MPH - 4.5f) * 2.5f, 2, 20), "Bump! Couple below 4 mph"); d->bumped = true; } else say(d, ok, "");
+    d->s -= consist_front(d) - at; d->v *= .3f; d->roughCd = 2;
+}
+static void step_rescue(Drive *d) {
+    if (d->stage == R_FETCH && d->s >= d->craneS) {
+        nudge(d, d->craneS, "Good morning, Derrick!"); d->stage = R_PUSH; d->loadMass += 40;
+        for (int i = 0; i < d->nm; i++) if (d->mark[i].type == M_CRANE) d->mark[i].done = 1;
+    } else if (d->stage == R_PUSH) {
+        float gap = d->site - 2 - CRANE_LEN - d->s;
+        if (gap < -1.5f) { if (d->v > .6f) { fault(d, F_BUMP, cl(d->v * 4, 2, 20), "Stop at the red flag!"); d->bumped = true; } d->s += gap + 1.5f; d->v = 0; d->roughCd = 2; }
+        if (fabsf(gap) < 3 && fabsf(d->v) < .12f) { d->stage = R_LIFT; d->v = 0; d->regulator = 0; d->brake = 1; d->hx = d->hvx = 0; say(d, "Derrick is ready. Swing the hook over", ""); }
+    } else if (d->stage == R_COUPLE && consist_front(d) >= d->stray[0].s) {
+        nudge(d, d->stray[0].s, "Coupled up. Home we go!"); d->stage = R_HOME; d->loadMass += N_STRAYS * 14;
+    }
+    if (d->stage == R_HOME) for (int i = 0; i < N_STRAYS; i++) d->stray[i].s = d->s + CRANE_LEN + i * WAGON_LEN;
+}
+// ---------------------------------------------------------------- snow
+static float step_drifts(Drive *d, float dt) { // returns the extra drag
+    if (d->spray > 0) d->spray -= dt;
+    for (int i = 0; i < d->nd; i++) {
+        Drift *f = &d->drift[i]; if (f->done || d->s < f->s) continue;
+        if (d->s > f->s + DRIFT_LEN) { f->done = 1; say(d, "Whoosh! All clear", ""); continue; }
+        if (d->kit == KIT_PLOUGH) { if (d->v > .5f) d->spray = .4f; return .16f; }
+        // Without a plough the crew dig us out: slow, but nobody minds.
+        d->roughCd = 2; d->v *= expf(-dt * 2.5f);
+        if (d->stuck <= 0 && d->v < .3f) { d->stuck = 9; fault(d, F_STUCK, 8, "Stuck in the snow! Time to dig"); }
+        if (d->stuck > 0) { d->v = 0; if ((d->stuck -= dt) <= 0) { f->done = 1; d->stuck = 0; say(d, "Dug out! A plough would help", ""); } }
+        return 0;
+    }
+    return 0;
+}
 static void step_marks(Drive *d, float olds, float dt) {
     if (d->v * MPH > d->limit + 3) {
         d->fault[F_SPEED] += dt * (1.0f + (d->v * MPH - d->limit) * 0.06f);
@@ -199,8 +288,9 @@ static void step_marks(Drive *d, float olds, float dt) {
         case M_SIGNAL:
             if (m->done) break;
             if (!m->clear && gap < 260) { m->wait += dt * (fabsf(d->v) < 0.3f ? 2.0f : 1.0f); if (m->wait > 16) { m->clear = 1; say(d, "Signal clear!", ""); } }
-            if (passed) { m->done = 1; if (!m->clear) fault(d, F_SIGNAL, 25, "You passed a signal at danger!"); }
+            if (passed) { m->done = 1; if (!m->clear) fault(d, F_SIGNAL, 25, "That signal was red!"); }
             break;
+        case M_CRANE: case M_SITE: break; // see step_rescue
         case M_STATION:
             if (m->done || i == 0) break;
             if (!m->value) { if (passed) { m->done = 1; } break; }
@@ -227,25 +317,29 @@ void drive_step(Drive *d, float dt) {
     const EngineDef *E = &ENGINES[d->engine];
     d->time += dt; if (d->msgT > 0) d->msgT -= dt; if (d->shovel > 0) d->shovel -= dt; if (d->roughCd > 0) d->roughCd -= dt;
     d->bumped = false;
+    if (d->rescue && d->stage == R_LIFT) { step_crane(d, dt); d->craneHook = false; return; }
     // Boiler
     float sp = fabsf(d->v), use = d->regulator * (0.25f + sp * 0.06f) * (d->reverser ? 1 : 0);
     d->fire = cl(d->fire - dt * (0.006f + 0.007f * use), 0, 1);
     d->pressure += dt * (d->fire * 5.0f - use * 4.2f - 0.9f - (d->injector ? 2.2f : 0));
     d->pressure = cl(d->pressure, 20, 220);
     d->water = cl(d->water - dt * use * 0.0065f + (d->injector ? dt * 0.045f : 0), 0, 1);
-    if (d->water <= 0) { d->fire = 0; if (!d->fault[F_WATER]) fault(d, F_WATER, 25, "Boiler dry! Use the injector"); }
+    if (d->water <= 0) { d->fire = 0; if (!d->fault[F_WATER]) fault(d, F_WATER, 25, "The boiler is thirsty! Add water"); }
     // Motion
     float mass = E->mass + d->loadMass + d->coupled * 14.0f;
     float te = E->te * (0.65f + 0.35f * cl(d->useful / FIRST_RATE, 0, 1)) * cl(d->pressure / 170.0f, 0, 1.1f);
     float vmax = E->mph / MPH, fade = sp < vmax * 0.35f ? 1 : cl((vmax * 1.15f - sp) / (vmax * 0.8f), 0, 1);
     if (d->shunt) te *= 0.4f;
-    float grip = d->q.weather == W_SNOW ? 0.6f : d->q.weather == W_RAIN ? 0.8f : 1.0f;
+    if (d->rescue && te > .8f * mass) te = .8f * mass; // no jack-rabbit starts with a light engine
+    float grip = 1; bool fit = d->kit == kit_for(d->q.weather);
+    switch (d->q.weather) { case W_SNOW: grip = fit ? .8f : .6f; break; case W_RAIN: grip = .8f; break; case W_LEAVES: grip = fit ? 1 : .5f; break; default: break; }
+    float drag = step_drifts(d, dt);
     float pull = te * d->regulator * fade * d->reverser, maxPull = E->mass * 2.6f * grip;
     d->slip = fabsf(pull) > maxPull ? 1 : 0; if (d->slip) pull = pull > 0 ? maxPull * 0.55f : -maxPull * 0.55f;
     Samp a = drive_at(d, d->s - 15), b = drive_at(d, d->s + 5);
     float slope = (b.y - a.y) / 20.0f;
     float force = pull - mass * 9.8f * slope;
-    float hold = mass * (0.035f + 0.00012f * sp * sp + d->brake * 1.15f * (0.6f + 0.4f * grip));
+    float hold = mass * (0.035f + drag + 0.00012f * sp * sp + d->brake * 1.15f * (0.6f + 0.4f * grip));
     float ov = d->v, acc;
     if (sp < 0.02f && fabsf(force) <= hold) { d->v = 0; acc = 0; }
     else {
@@ -261,5 +355,5 @@ void drive_step(Drive *d, float dt) {
     if (d->s < 15) { d->s = 15; d->v = 0; }
     d->puffPhase += (fabsf(d->v) * (d->slip ? 3 : 1) + (d->slip ? 3 : 0)) * dt / 1.25f;
     if (d->puffPhase >= 1) { d->puffPhase -= (int)d->puffPhase; d->puffs++; }
-    if (d->shunt) step_yard(d, olds); else step_marks(d, olds, dt);
+    if (d->shunt) step_yard(d, olds); else { if (d->rescue) step_rescue(d); step_marks(d, olds, dt); }
 }

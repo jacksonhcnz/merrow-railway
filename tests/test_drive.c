@@ -13,12 +13,20 @@ static void autodrive(Drive *d) {
         if (m->type == M_LIMIT) end = (m->value - 2) / MPH;
         if (m->type == M_SIGNAL && !m->clear) { end = 0; gap -= 12; }
         if (m->type == M_STATION && m->value) end = 0;
+        if (m->type == M_CRANE) end = 1.2f;
+        if (m->type == M_SITE) end = 0;
         if (end >= 0) { float v = sqrtf(end * end + 2 * 0.38f * (gap > 0 ? gap : 0)); if (v < target) target = v; }
         d->whistle = d->whistle || (m->type == M_WHISTLE && gap < 80);
     }
     if (d->boarding >= 0) target = 0;
+    if (d->rescue && d->stage == R_COUPLE) target = 1;
+    if (d->rescue && d->stage == R_LIFT) { // work the crane like a careful player
+        const Stray *v = &d->stray[d->cur]; bool full = d->load >= 0; float want = full ? 0 : v->lat, x = d->hx + d->sway, off = want - x;
+        bool there = fabsf(off) < .3f && fabsf(d->swayV) < .15f; d->craneX = full && v->h < 1 && !there ? 0 : fmaxf(-1, fminf(1, off * .8f));
+        d->craneY = full ? (there ? -.45f : v->h < 1.2f ? .7f : 0) : there ? -.5f : 0; d->craneHook = crane_can_hook(d); return;
+    }
     float err = target - d->v;
-    d->regulator = err > 0.2f ? fminf(1, err * 0.4f + 0.15f) : 0;
+    d->regulator = err > 0.2f ? fminf(d->q.type == Q_SPECIAL || d->q.type == Q_CARGO ? .6f : 1, err * 0.4f + 0.15f) : 0;
     d->brake = err < -0.1f ? fminf(0.6f, -err * 0.7f) : (target < 0.2f ? 0.5f : 0);
     d->injector = d->water < 0.5f; if (d->fire < 0.7f) drive_shovel(d);
 }
@@ -36,15 +44,25 @@ static void go(Drive *d, int dir, float target, float slow) { // shunt to a posi
 static void route(Drive *d, int k) { if (d->points[0] != (k == 0)) assert(drive_toggle_points(d, 0)); if (k && d->points[1] != (k == 1)) assert(drive_toggle_points(d, 1)); }
 int main(void) { setvbuf(stdout, NULL, _IONBF, 0);
     game_new(&g, 4);
-    for (int l = 0; l < N_LINES; l++) for (int t = 0; t < N_QTYPES; t++) if (t != Q_SHUNT) for (int e = 0; e < N_ENGINES; e += 3) for (int back = 0; back < 2; back++) {
+    for (int l = 0; l < N_LINES; l++) for (int t = 0; t < N_QTYPES; t++) if (t != Q_SHUNT) for (int e = 0; e < N_ENGINES; e += 3) for (int back = 0; back < 2; back++) for (int w = 0; w < (t == Q_RESCUE ? 3 : N_WEATHERS); w++) {
         int n = LINES[l].stops - 1; if (n > 3) n = 3;
         for (int s = 0; s < 4; s++) g.line[l].sec[s].signal = 1;
-        g.quest[0] = (Quest){.live = 1, .type = t, .line = l, .from = back ? n : 0, .to = back ? 0 : n, .seed = 1234 + l * 77 + t, .weather = t == Q_SPECIAL ? W_SNOW : W_CLEAR};
-        g.eng[e].useful = 55;
+        g.quest[0] = (Quest){.live = 1, .type = t, .line = l, .from = back ? n : 0, .to = back ? 0 : n, .seed = 1234 + l * 77 + t, .weather = w, .story = w};
+        g.eng[e].useful = 55; g.eng[e].kit = kit_for(w);
         drive_start(&d, &g, 0, e); assert(d.ns < MAX_SAMP && d.nm < MAX_MARKS);
         int i = 0; for (; i < 60 * 60 * 12 && d.state != D_DONE; i++) { d.whistle = false; autodrive(&d); drive_step(&d, 1 / 60.f); assert(isfinite(d.s) && isfinite(d.v)); }
-        if (d.state != D_DONE || d.score < 70 || (e == 0 && !back)) { printf("%-15s %-9s %-10s len %4.0f time %3.0f par %3.0f score %d |", LINES[l].name, qtype_name(t), ENGINES[e].name, d.len, d.time, d.par, d.score); for (int f = 0; f < N_FAULTS; f++) printf(" %.0f", d.fault[f]); printf(" p%.0f w%.2f s%.0f\n", d.pressure, d.water, d.s); }
-        assert(d.state == D_DONE);
+        if (d.state != D_DONE || d.score < 70 || (e == 0 && !back && !w)) { printf("%-15s %-9s %-10s len %4.0f time %3.0f par %3.0f score %d |", LINES[l].name, qtype_name(t), ENGINES[e].name, d.len, d.time, d.par, d.score); for (int f = 0; f < N_FAULTS; f++) printf(" %.0f", d.fault[f]); printf(" p%.0f w%.2f s%.0f\n", d.pressure, d.water, d.s); }
+        assert(d.state == D_DONE && d.score >= 70 && !d.fault[F_STUCK]);
+        if (w == W_SNOW) { int all = 0; for (int k = 0; k < d.nd; k++) all += d.drift[k].done; assert(d.nd > 1 && all == d.nd); }
+    }
+    // Without the plough the same run still finishes, but costs points.
+    g.quest[0] = (Quest){.live = 1, .type = Q_PASSENGER, .line = 3, .from = 0, .to = 2, .seed = 42, .weather = W_SNOW}; g.eng[0].kit = KIT_NONE; drive_start(&d, &g, 0, 0);
+    for (int i = 0; i < 60 * 900 && d.state != D_DONE; i++) { d.whistle = false; autodrive(&d); drive_step(&d, 1 / 60.f); }
+    printf("snow without a plough: score %d, stuck -%.0f\n", d.score, d.fault[F_STUCK]); assert(d.state == D_DONE && d.fault[F_STUCK] > 7 && d.score >= 40);
+    // Every rescue site is on open track, clear of tunnels, bridges and crossings.
+    for (int l = 0; l < N_LINES; l++) for (int sec = 0; sec < LINES[l].stops - 1; sec++) for (int back = 0; back < 2; back++) for (int seed = 1; seed < 20; seed++) {
+        g.quest[0] = (Quest){.live = 1, .type = Q_RESCUE, .line = l, .from = sec + back, .to = sec + 1 - back, .seed = seed * 7919, .story = seed}; drive_start(&d, &g, 0, 0); assert(rescue_section(&d.q) == sec);
+        for (int i = 0; i < d.nf; i++) assert(d.site - CRANE_LEN > d.feat[i].s1 || d.site + N_STRAYS * WAGON_LEN < d.feat[i].s0);
     }
     // Tunnels, bridges and crossings: fixed to the place, clear of stations, signals and each other.
     int kinds[3] = {0};
@@ -86,5 +104,9 @@ int main(void) { setvbuf(stdout, NULL, _IONBF, 0);
         if (seed < 4 || d.state != D_DONE) printf("yard %d state %d time %.0f par %.0f score %d coupled %d %s\n", seed, d.state, d.time, d.par, d.score, d.coupled, d.msg);
         assert(d.state == D_DONE && d.score >= 70);
     }
+    // Flat out into the crane and the red flag: points lost, but the rescue carries on.
+    g.quest[0] = (Quest){.live = 1, .type = Q_RESCUE, .line = 0, .from = 0, .to = 2, .seed = 9}; drive_start(&d, &g, 0, 4);
+    for (int i = 0; i < 60 * 400 && d.stage != R_LIFT; i++) { d.regulator = .6f; d.brake = 0; if (d.fire < .7f) drive_shovel(&d); d.injector = d.water < .5f; drive_step(&d, 1 / 60.f); }
+    assert(d.stage == R_LIFT && d.fault[F_BUMP] > 5);
     puts("drive ok"); return 0;
 }

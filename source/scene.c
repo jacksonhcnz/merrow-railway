@@ -33,19 +33,21 @@ static void tri(V3 a, V3 b, V3 c, uint32_t col) {
     put(a, col, 255); put(b, col, 255); put(c, col, 255);
 }
 // A frame that sits on the track: s along, lat to the right, h up.
-typedef struct { V3 o; float fx, fz; } Fr;
+typedef struct { V3 o; float fx, fz, roll; } Fr; // roll leans everything over about the rails
 static Fr frame(float s) {
     Samp p = drive_at(D, s); Fr f = {{p.x, p.y, p.z}, sinf(p.h), cosf(p.h)};
     float end = (D->ns - 1) * STEP, over = s < 0 ? s : s > end ? s - end : 0; // the line runs on straight past both ends
     f.o.x += f.fx * over; f.o.z += f.fz * over; return f;
 }
 static V3 at(const Fr *f, float along, float lat, float h) {
+    if (f->roll != 0) { float c = cosf(f->roll), s = sinf(f->roll), l = lat * c + h * s; h = h * c - lat * s; lat = l; }
     return (V3){f->o.x + f->fx * along + f->fz * lat, f->o.y + h, f->o.z + f->fz * along - f->fx * lat};
 }
 // Box in a track frame. Faces get fixed shades so everything reads without lighting.
 static void box(const Fr *f, float s0, float s1, float l0, float l1, float h0, float h1, uint32_t c) {
     V3 a = at(f, s0, l0, h0), b = at(f, s0, l1, h0), e = at(f, s1, l0, h0), g = at(f, s1, l1, h0);
     V3 A = a, B = b, X = e, G = g; float dh = h1 - h0; A.y += dh; B.y += dh; X.y += dh; G.y += dh;
+    if (f->roll != 0) { A = at(f, s0, l0, h1); B = at(f, s0, l1, h1); X = at(f, s1, l0, h1); G = at(f, s1, l1, h1); }
     quad(a, b, B, A, shade(c, 0.82f)); quad(e, g, G, X, shade(c, 0.82f));
     quad(a, e, X, A, shade(c, 0.68f)); quad(b, g, G, B, shade(c, 0.92f)); quad(A, B, G, X, shade(c, 1.08f));
 }
@@ -69,13 +71,15 @@ static void digit(const Fr *f, float s, float lat, float h, int n, float w, uint
     if (m & 64) R(0, w, k - t / 2, k + t / 2);
 }
 typedef struct { uint32_t grass, grass2, far_, leaf, leaf2, sky, haze, ballast; } Pal;
-static const Pal PALS[4] = {
+static const Pal PALS[N_WEATHERS] = {
     {0x7DB04A, 0x6CA044, 0x8FB36A, 0x3E7D43, 0x5A9A3C, 0x6FC3EA, 0xCDEBF2, 0x9C9287},
     {0x9C9A4A, 0x8A8A48, 0xB08A6A, 0x5C6B3A, 0xB0672E, 0xF08A5B, 0xFBD3A0, 0x9A8478},
     {0x5F8F55, 0x54824F, 0x7C9A86, 0x35634A, 0x47784A, 0x8FA6B5, 0xBCC9CE, 0x7F7D7C},
     {0xEAF1F5, 0xDCE7EF, 0xD5E0EA, 0x4B7466, 0xE6EFF4, 0xB3C6D8, 0xE4ECF2, 0xC9CED4},
+    {0x86A08A, 0x7D9783, 0xC9D2D3, 0x5F7F69, 0x6B8A70, 0xD7DEDF, 0xC9D2D3, 0x8A857E}, // fog: the hills are lost in it
+    {0xA7A24C, 0x98964A, 0xC59A5C, 0xD8792B, 0xC9502C, 0x8FC1DC, 0xEBD9B8, 0x9A8E80}, // autumn
 };
-uint32_t scene_sky(int w) { return PALS[w & 3].haze; }
+uint32_t scene_sky(int w) { return PALS[w % N_WEATHERS].haze; }
 
 static int SEA;
 static float ramp(float v) { v = v < 0 ? 0 : v > 1 ? 1 : v; return v * v * (3 - 2 * v); }
@@ -282,18 +286,140 @@ static void puff(V3 p, float cy, float sy, float w, float h, uint32_t c, int al)
         put((V3){p.x + cy * x, p.y + y, p.z - sy * x}, c, al);
     }
 }
-static uint32_t body0(const EngineDef *e) { return shade(e->body, .95f); }
 // One of our own coaches, 15 m long, starting at the frame.
 static void coach(const Fr *f, uint32_t body) {
     box(f, 0, 14.4f, -1.2f, 1.2f, .8f, 1.0f, 0x2B2624); box(f, 0, 14.4f, -1.3f, 1.3f, 1.0f, 2.0f, body); box(f, 0, 14.4f, -1.3f, 1.3f, 2.0f, 3.3f, 0xF1E4C6); box(f, -.1f, 14.5f, -1.4f, 1.4f, 3.3f, 3.55f, 0x4A4744);
     for (int i = 0; i < 6; i++) for (int k = -1; k <= 1; k += 2) quad(at(f, .8f + i * 2.25f, k * 1.32f, 2.2f), at(f, 2.4f + i * 2.25f, k * 1.32f, 2.2f), at(f, 2.4f + i * 2.25f, k * 1.32f, 3.0f), at(f, .8f + i * 2.25f, k * 1.32f, 3.0f), D->q.weather == W_CLEAR ? 0x4C6E86 : 0xFFD982);
     for (int i = 0; i < 4; i++) { float x = i < 2 ? 1.2f + i * 1.8f : 9.6f + (i - 2) * 1.8f; for (int k = -1; k <= 1; k += 2) box(f, x, x + .9f, k * .75f - .08f, k * .75f + .08f, .15f, .95f, 0x28231F); }
 }
+// ---- engines from outside, the crane, and what it rescues
+static void tube(const Fr *f, float s0, float s1, float h, float r, uint32_t c) { // lying along the track
+    for (int i = 0; i < 10; i++) {
+        float a = i * .62832f, b = a + .62832f; V3 p = at(f, s0, cosf(a) * r, h + sinf(a) * r), q = at(f, s0, cosf(b) * r, h + sinf(b) * r), P = at(f, s1, cosf(a) * r, h + sinf(a) * r), Q = at(f, s1, cosf(b) * r, h + sinf(b) * r);
+        quad(p, q, Q, P, shade(c, .72f + .42f * sinf(a + .5f))); tri(P, Q, at(f, s1, 0, h), shade(c, .9f)); tri(p, q, at(f, s0, 0, h), shade(c, .8f));
+    }
+}
+static void post(const Fr *f, float s, float l, float h0, float h1, float r0, float r1, uint32_t c) { // standing up
+    for (int i = 0; i < 8; i++) { float a = i * .7854f, b = a + .7854f; V3 p = at(f, s + sinf(a) * r0, l + cosf(a) * r0, h0), q = at(f, s + sinf(b) * r0, l + cosf(b) * r0, h0), P = at(f, s + sinf(a) * r1, l + cosf(a) * r1, h1), Q = at(f, s + sinf(b) * r1, l + cosf(b) * r1, h1); quad(p, q, Q, P, shade(c, .78f + .3f * cosf(a - 1))); tri(P, Q, at(f, s, l, h1), shade(c, 1.1f)); }
+}
+static void wheel(const Fr *f, float s, float l, float r, float turn, uint32_t c) {
+    float o = l > 0 ? .06f : -.06f; V3 m = at(f, s, l, r), n = at(f, s, l + o, r);
+    for (int i = 0; i < 10; i++) { float a = i * .62832f, b = a + .62832f; tri(m, at(f, s + cosf(a) * r, l, r + sinf(a) * r), at(f, s + cosf(b) * r, l, r + sinf(b) * r), 0x2B2B2B); tri(n, at(f, s + cosf(a) * r * .84f, l + o, r + sinf(a) * r * .84f), at(f, s + cosf(b) * r * .84f, l + o, r + sinf(b) * r * .84f), c); }
+    for (int i = 0; i < 3; i++) { float a = turn + i * 1.0472f, x = cosf(a) * r * .82f, y = sinf(a) * r * .82f, u = -sinf(a) * .05f, v = cosf(a) * .05f; quad(at(f, s - x - u, l + o * 1.6f, r - y - v), at(f, s - x + u, l + o * 1.6f, r - y + v), at(f, s + x + u, l + o * 1.6f, r + y + v), at(f, s + x - u, l + o * 1.6f, r + y - v), shade(c, 1.35f)); }
+}
+static void fitting(const Fr *f, float s, int kit) { // on the front of an engine, whose buffer beam is at s
+    if (kit == KIT_PLOUGH) for (int k = -1; k <= 1; k += 2) {
+        quad(at(f, s + 1.5f, 0, .12f), at(f, s + .15f, k * 1.6f, .12f), at(f, s - .1f, k * 1.7f, 1.7f), at(f, s + 1.0f, 0, 1.35f), k > 0 ? 0xE9A92C : 0xD0912A);
+        for (int i = 0; i < 3; i++) { float a = i * .33f + .08f, b = a + .14f; quad(at(f, s + 1.52f - 1.35f * a, k * 1.6f * a, .3f), at(f, s + 1.52f - 1.35f * b, k * 1.6f * b, .3f), at(f, s + 1.1f - 1.1f * b, k * 1.66f * b, 1.25f), at(f, s + 1.1f - 1.1f * a, k * 1.66f * a, 1.25f), 0x2B2B2B); }
+    } else if (kit == KIT_LAMP) { box(f, s - .5f, s, -.32f, .32f, 1.25f, 1.9f, 0x3A3A3A); disc(f, s + .02f, 0, 1.58f, .3f, 0xFFF3B0); }
+    else if (kit == KIT_BRUSH) for (int k = -1; k <= 1; k += 2) { box(f, s, s + .7f, k * .75f - .3f, k * .75f + .3f, .45f, .8f, 0x2F6E78); box(f, s + .05f, s + .65f, k * .75f - .28f, k * .75f + .28f, .02f, .45f, 0xE9B44A); }
+}
+// A whole engine standing at f, chimney forwards. Returns the length from buffer to buffer.
+static float engine_model(const Fr *f, int e, uint32_t body, uint32_t trim, uint32_t rim, float turn, int kit, float dirt) {
+    const EngineDef *d = &ENGINES[e]; const char *w = d->wheels; int lead = (w[0] - '0') / 2, n = (w[2] - '0') / 2, trail = (w[4] - '0') / 2; bool tank = strchr(w, 'T') != NULL, saddle = strchr(w, 'S') != NULL;
+    float R = d->mph >= 60 ? .85f : d->mph >= 45 ? .72f : d->mph >= 35 ? .62f : .55f, sp = 2 * R + .14f, W = lead * .9f + n * sp + trail * .9f, L = W + 1.2f; if (L < 5.4f) L = 5.4f;
+    float tl = tank ? 0 : 3.6f, front = (L + tl) / 2, rear = front - L, p = R + .55f, r = d->mass > 80 ? .85f : .74f, by = p + r + .1f, cabf = rear + 1.8f; uint32_t dark = 0x2E2B2C;
+    body = mix(body, 0x6B5A40, dirt * .45f); trim = mix(trim, 0x6B5A40, dirt * .5f); rim = mix(rim, 0x4A4034, dirt * .5f);
+    box(f, rear, front, -.7f, .7f, R * .9f, p, dark); box(f, rear, front, -1.28f, 1.28f, p, p + .1f, trim);
+    float x = front - .7f - (L - 1.2f - W) / 2;
+    for (int i = 0; i < lead; i++, x -= .9f) for (int k = -1; k <= 1; k += 2) wheel(f, x - .4f, k * .86f, .36f, turn * 2, rim);
+    float x0 = x - sp / 2; for (int i = 0; i < n; i++, x -= sp) for (int k = -1; k <= 1; k += 2) wheel(f, x - sp / 2, k * .86f, R, turn, rim);
+    for (int i = 0; i < trail; i++, x -= .9f) for (int k = -1; k <= 1; k += 2) wheel(f, x - .45f, k * .86f, .36f, turn * 2, rim);
+    for (int k = -1; k <= 1; k += 2) { float cx = cosf(turn) * R * .45f, cy = R + sinf(turn) * R * .45f, l = k * 1.0f; box(f, x0 - (n - 1) * sp + cx - .1f, x0 + cx + .1f, l - .04f, l + .04f, cy - .07f, cy + .07f, 0xC9CED2); box(f, front - 1.5f, front - .5f, k * 1.12f - .18f, k * 1.12f + .18f, R * .7f, R * .7f + .5f, body); }
+    tube(f, cabf, front - 1.35f, by, r, body); tube(f, front - 1.35f, front - .3f, by, r + .02f, dark); disc(f, front - .28f, 0, by, r * .7f, 0x45403F); for (int i = 0; i < 2; i++) tube(f, cabf + .7f + i * (front - 2.6f - cabf), cabf + .8f + i * (front - 2.6f - cabf), by, r + .03f, trim);
+    post(f, front - .85f, 0, by + r - .08f, by + r + .75f, .2f, .28f, dark); post(f, (cabf + front) / 2 - .3f, 0, by + r - .08f, by + r + .38f, .32f, .2f, trim);
+    box(f, rear, cabf, -1.2f, 1.2f, p + .1f, p + 1.25f, body); for (int k = -1; k <= 1; k += 2) { box(f, rear, rear + .2f, k * 1.1f - .1f, k * 1.1f + .1f, p + 1.25f, p + 2.15f, body); box(f, cabf - .2f, cabf, k * 1.1f - .1f, k * 1.1f + .1f, p + 1.25f, p + 2.15f, body); }
+    box(f, cabf - .1f, cabf, -1.2f, 1.2f, p + 1.25f, p + 2.15f, shade(body, .8f)); box(f, rear - .15f, cabf + .2f, -1.35f, 1.35f, p + 2.15f, p + 2.3f, dark);
+    if (saddle) box(f, cabf + .3f, front - 1.6f, -r - .08f, r + .08f, by - .1f, by + r + .1f, body); else if (tank) for (int k = -1; k <= 1; k += 2) { box(f, cabf, front - 1.9f, k * 1.0f - .22f, k * 1.0f + .22f, p + .1f, p + 1.15f, body); box(f, cabf + .2f, front - 2.1f, k * 1.0f - .24f, k * 1.0f + .24f, p + .55f, p + .65f, trim); }
+    box(f, front - .1f, front + .05f, -1.28f, 1.28f, p - .35f, p + .1f, 0xC8362C); for (int k = -1; k <= 1; k += 2) { box(f, front + .05f, front + .35f, k * .8f - .1f, k * .8f + .1f, p - .22f, p - .04f, dark); disc(f, front + .36f, k * .8f, p - .13f, .2f, 0x55504C); }
+    if (!tank) { float a = rear - .25f - tl + .25f, b = rear - .3f; box(f, a, b, -1.2f, 1.2f, p - .2f, p + 1.2f, body); box(f, a + .2f, b - .2f, -1.22f, 1.22f, p + .55f, p + .65f, trim); box(f, a + .3f, b - .3f, -.95f, .95f, p + 1.2f, p + 1.55f, 0x24211F); for (int i = 0; i < 3; i++) for (int k = -1; k <= 1; k += 2) wheel(f, a + .6f + i * 1.05f, k * .86f, .42f, turn * 1.5f, rim); }
+    fitting(f, front + .3f, kit); return L + tl;
+}
+static void waver(const Fr *f, float s, float l, float h, uint32_t coat, float wave) {
+    box(f, s - .14f, s + .14f, l - .2f, l + .2f, h, h + .75f, 0x33485A); box(f, s - .16f, s + .16f, l - .26f, l + .26f, h + .75f, h + 1.35f, coat); box(f, s - .13f, s + .13f, l - .13f, l + .13f, h + 1.38f, h + 1.65f, 0xE3B48C); box(f, s - .16f, s + .16f, l - .16f, l + .16f, h + 1.65f, h + 1.76f, 0x2F5D7C);
+    float y = h + 1.3f + .35f * sinf(wave); box(f, s - .07f, s + .07f, l + .26f, l + .4f, y - .1f, y + .5f, coat);
+}
+static void stray(const Stray *v, float t) {
+    Fr f = frame(v->s); f.o = at(&f, 0, v->lat, v->h); f.roll = v->tilt; float L = WAGON_LEN - .7f;
+    if (v->kind < 4) wagon(&f, 0, v->kind, false, t);
+    else if (v->kind == 4) { box(&f, .4f, L, -1.1f, 1.1f, .75f, 1.05f, 0x2B2624); box(&f, .3f, L, -1.25f, 1.25f, 1.05f, 2.0f, 0x2F6FA8); box(&f, .3f, L, -1.25f, 1.25f, 2.0f, 3.2f, 0xF1E4C6); box(&f, .2f, L + .1f, -1.35f, 1.35f, 3.2f, 3.4f, 0x4A4744); for (int i = 0; i < 4; i++) for (int k = -1; k <= 1; k += 2) { box(&f, .7f + i * 1.9f, 1.9f + i * 1.9f, k * 1.22f - .06f, k * 1.22f + .06f, 2.15f, 2.9f, 0x4C6E86); if (i < 2) wheel(&f, 1.6f + i * 5.2f, k * .8f, .42f, 0, 0x7A7470); } }
+    else { f.o = at(&f, WAGON_LEN / 2, 0, 0); engine_model(&f, 2, 0x3F86C6, 0xF6D35B, 0xC8362C, 0, 0, .15f); }
+}
+static void crane(const Drive *d, float t) { // Derrick
+    float front = d->stage == R_FETCH ? d->craneS + CRANE_LEN : d->s + CRANE_LEN; Fr f = frame(front - CRANE_LEN / 2); uint32_t c = 0xE2A21F, k0 = 0x2F2C2B; bool up = d->stage == R_LIFT;
+    box(&f, -CRANE_LEN / 2 + .4f, CRANE_LEN / 2 - .3f, -1.2f, 1.2f, .85f, 1.25f, k0); box(&f, -CRANE_LEN / 2 + .4f, CRANE_LEN / 2 - .3f, -1.24f, 1.24f, 1.0f, 1.12f, 0xD8412F);
+    for (int i = 0; i < 4; i++) for (int k = -1; k <= 1; k += 2) wheel(&f, (i < 2 ? -5.2f : 3.6f) + (i & 1) * 1.5f, k * .85f, .42f, d->wheel * 2.3f, 0x8A857E);
+    if (up) for (int i = 0; i < 2; i++) for (int k = -1; k <= 1; k += 2) { float s = i ? 2.4f : -2.8f; box(&f, s, s + .4f, k > 0 ? 1.1f : -2.6f, k > 0 ? 2.6f : -1.1f, .8f, 1.0f, c); box(&f, s - .1f, s + .5f, k * 2.4f - .25f, k * 2.4f + .25f, -.4f, .85f, 0x6E6A66); }
+    // The body turns with the jib.
+    float reach = up ? d->reach : 12, a = up ? atan2f(d->hx, reach) : 0; Fr b = frame(front - PIVOT); float yaw = atan2f(b.fx, b.fz) + a; b.fx = sinf(yaw); b.fz = cosf(yaw);
+    post(&b, 0, 0, 1.25f, 1.5f, 1.1f, 1.1f, 0x55504C); box(&b, -3.2f, .6f, -1.0f, 1.0f, 1.5f, 2.55f, c); box(&b, -3.3f, .7f, -1.1f, 1.1f, 2.55f, 2.7f, 0xD8412F); post(&b, -2.4f, -.4f, 2.7f, 3.3f, .14f, .18f, k0);
+    float R = reach / cosf(a), len = 22, top = up ? 2.2f + sqrtf(len * len > R * R ? len * len - R * R : 1) : d->stage == R_FETCH || d->stage == R_PUSH ? 3.0f : 4.7f; int n = 7;
+    for (int i = 0; i < n; i++) {
+        float u = i / (float)n, v = (i + 1) / (float)n, s0 = .5f + (R - .5f) * u, s1 = .5f + (R - .5f) * v, h0 = 2.2f + (top - 2.2f) * u, h1 = 2.2f + (top - 2.2f) * v, w0 = .55f - .4f * u, w1 = .55f - .4f * v;
+        for (int k = -1; k <= 1; k += 2) { quad(at(&b, s0, k * w0, h0 - .12f), at(&b, s1, k * w1, h1 - .12f), at(&b, s1, k * w1, h1 + .16f), at(&b, s0, k * w0, h0 + .16f), shade(c, k > 0 ? 1 : .85f)); quad(at(&b, s0, k * w0 - .07f, h0), at(&b, s0, k * w0 + .07f, h0), at(&b, s1, -k * w1 + .07f, h1), at(&b, s1, -k * w1 - .07f, h1), shade(c, .7f)); }
+    }
+    float drop = up ? d->hy : top - .9f, sw = up ? d->sway : sinf(t * 1.3f) * .05f * (fabsf(d->v) > .5f); V3 p = at(&b, R, 0, top), q = at(&b, R, sw, drop);
+    quad((V3){p.x - .04f, p.y, p.z}, (V3){p.x + .04f, p.y, p.z}, (V3){q.x + .04f, q.y, q.z}, (V3){q.x - .04f, q.y, q.z}, 0x202020);
+    Fr h = b; h.o = q; h.o.y = 0; h.o.y = q.y; box(&h, -.22f, .22f, -.22f, .22f, 0, .5f, 0xD8412F); box(&h, -.08f, .08f, -.08f, .08f, -.35f, 0, 0xC9CED2);
+    if (up && d->load >= 0) { const Stray *v = &d->stray[d->load]; Fr w = frame(v->s); for (int i = 0; i < 4; i++) { V3 m = at(&w, i & 1 ? 1.6f : WAGON_LEN - 2.2f, v->lat + (i & 2 ? 1.1f : -1.1f), v->h + 2.6f), o = at(&h, 0, 0, 0); quad((V3){o.x - .03f, o.y, o.z}, (V3){o.x + .03f, o.y, o.z}, (V3){m.x + .03f, m.y, m.z}, (V3){m.x - .03f, m.y, m.z}, 0xF2C230); } }
+}
+static void rescue_scene(const Drive *d, float t) {
+    crane(d, t); for (int i = 0; i < N_STRAYS; i++) stray(&d->stray[i], t);
+    float side = (hsh(d->q.seed) & 1) ? 1 : -1; Fr f = frame(d->site); int story = d->q.story % 3; if (fabsf(d->s - d->site) > FAR_) return;
+    for (int i = 0; i < N_STRAYS; i++) if (!d->stray[i].on) side = d->stray[i].lat > 0 ? 1 : -1;
+    static float keep; if (d->stage < R_COUPLE) keep = side; side = keep ? keep : 1;
+    // Something soft to have landed in.
+    for (int i = 0; i < 14; i++) {
+        float s = hf(i * 5 + 1) * 20 - 1, l = side * (3.0f + hf(i * 5 + 2) * 4.5f), g = -.42f;
+        if (story == 0) { box(&f, s - .05f, s + .05f, l - .05f, l + .05f, g, g + .35f, 0x4A9A55); box(&f, s - .16f, s + .16f, l - .16f, l + .16f, g + .35f, g + .43f, 0xFFFFFF); box(&f, s - .07f, s + .07f, l - .07f, l + .07f, g + .43f, g + .5f, 0xF2C230); }
+        else if (story == 1 && i < 5) { float w = sinf(t * 1.5f + i) * .3f; s += w; l = side * (6.2f + i * .5f); box(&f, s - .25f, s + .25f, l - .16f, l + .16f, g, g + .28f, 0xF7D548); box(&f, s + .12f, s + .36f, l - .1f, l + .1f, g + .28f, g + .52f, 0xF7D548); box(&f, s + .36f, s + .48f, l - .05f, l + .05f, g + .34f, g + .42f, 0xE8742C); }
+        else if (story == 2 && i < 6) box(&f, s - .7f, s + .7f, side * (6.1f + (i & 1) * .9f) - .5f, side * (6.1f + (i & 1) * .9f) + .5f, g, g + .8f + (i % 3 == 0) * .6f, i & 1 ? 0xE3C25A : 0xD6B048);
+    }
+    if (story == 1) for (int i = 0; i < 8; i++) { float a = i * .7854f, b = a + .7854f; tri(at(&f, 9, side * 5.2f, -.2f), at(&f, 9 + cosf(a) * 9.5f, side * (5.2f + sinf(a) * 2.6f), -.2f), at(&f, 9 + cosf(b) * 9.5f, side * (5.2f + sinf(b) * 2.6f), -.2f), i & 1 ? 0x8A6B48 : 0x80623F); }
+    // Everybody is well, and waving.
+    quad(at(&f, 5, -side * 6.6f, -.1f), at(&f, 9, -side * 6.6f, -.1f), at(&f, 9, -side * 9, -.1f), at(&f, 5, -side * 9, -.1f), 0xD8412F); box(&f, 6.6f, 7.4f, -side * 7.8f - .3f, -side * 7.8f + .3f, -.1f, .3f, 0xB98A55);
+    static const uint32_t coat[5] = {0xE8742C, 0xE8742C, 0x2FA7B0, 0x7A4BA0, 0xF2C230}; for (int i = 0; i < 5; i++) waver(&f, i < 2 ? -1 + i * 19 : 3.5f + i * 1.7f, -side * (i < 2 ? 4.0f : 7 + (i & 1)), -.3f, coat[i], t * 5 + i * 1.7f);
+    if (d->stage < R_COUPLE) { Fr g = frame(d->site - 1.2f); float l = -side * 2.6f; box(&g, -.05f, .05f, l - .05f, l + .05f, -.3f, 2.4f, 0xEDE6D6); float w = .12f * sinf(t * 4); quad(at(&g, 0, l, 2.4f), at(&g, 0, l - side * .9f, 2.3f + w), at(&g, 0, l - side * .9f, 1.7f + w), at(&g, 0, l, 1.8f), 0xE0301E); }
+    if (d->stage == R_LIFT) { // the hook's shadow, and a green glow where the wheels belong
+        const Stray *v = &d->stray[d->cur]; float x = d->hx + d->sway, m = v->s + WAGON_LEN / 2 - d->site; if (d->load >= 0) for (int k = -1; k <= 1; k += 2) quadA(at(&f, m - 4, k * 1.5f - .15f, .22f), at(&f, m + 4, k * 1.5f - .15f, .22f), at(&f, m + 4, k * 1.5f + .15f, .22f), at(&f, m - 4, k * 1.5f + .15f, .22f), 0x7CE07A, 255, false);
+        for (int i = 0; i < 8; i++) { float a = i * .7854f, b = a + .7854f; V3 c = at(&f, m, x, .2f), p = at(&f, m + sinf(a) * .5f, x + cosf(a) * .5f, .2f), q = at(&f, m + sinf(b) * .5f, x + cosf(b) * .5f, .2f); quadA(c, p, q, q, 0x1A1A1A, 255, false); }
+    }
+}
+static void drifts(const Drive *d, float cab) {
+    for (int i = 0; i < d->nd; i++) { const Drift *q = &d->drift[i]; if (q->done || fabsf(q->s - cab) > FAR_) continue;
+        for (int k = 0; k < 7; k++) { float s0 = q->s + k * DRIFT_LEN / 7, s1 = s0 + DRIFT_LEN / 7; if (d->s > s1) continue; static const float H[8] = {.05f, .7f, 1.15f, 1.3f, 1.2f, 1.25f, .7f, .05f}, X[6] = {-5.5f, -3.2f, -1.2f, 1.0f, 3.0f, 5.5f}, Y[6] = {-.3f, .75f, 1, .92f, .7f, -.3f}; Fr f = frame(s0), g = frame(s1); if (k == 0) for (int j = 0; j < 5; j++) quad(at(&f, 0, X[j], -.2f), at(&f, 0, X[j + 1], -.2f), at(&f, 0, X[j + 1], Y[j + 1] * H[k]), at(&f, 0, X[j], Y[j] * H[k]), 0xD5E2EC);
+            for (int j = 0; j < 5; j++) quad(at(&f, 0, X[j], Y[j] * H[k]), at(&f, 0, X[j + 1], Y[j + 1] * H[k]), at(&g, 0, X[j + 1], Y[j + 1] * H[k + 1]), at(&g, 0, X[j], Y[j] * H[k + 1]), (j + k) & 1 ? 0xFFFFFF : 0xE6EEF5); } }
+}
+int scene_round(Vert *out, int max, const Game *g, int sel, float outx, float turn, float t, Camera *cam) {
+    O = out; MAXN = max; N = 0; D = NULL; FAR_ = 1e6f; LIT = 1; float k = outx * outx * (3 - 2 * outx);
+    // The camera leans in when an engine is on the turntable.
+    E = (V3){0, 11.5f - 6.6f * k, -13.5f + 2.7f * k}; cam->yaw = 0; cam->pitch = -.33f + .04f * k; cam->sky = 0;
+    for (int i = 0; i < 24; i++) { float a = i * .2618f, b = a + .2618f; tri((V3){0, -.06f, 0}, (V3){sinf(a) * 40, -.06f, cosf(a) * 40}, (V3){sinf(b) * 40, -.06f, cosf(b) * 40}, 0xA79B86); quad((V3){sinf(a) * 8.6f, -.02f, cosf(a) * 8.6f}, (V3){sinf(b) * 8.6f, -.02f, cosf(b) * 8.6f}, (V3){sinf(b) * 9.3f, .02f, cosf(b) * 9.3f}, (V3){sinf(a) * 9.3f, .02f, cosf(a) * 9.3f}, 0xC9BDA4); tri((V3){0, -.03f, 0}, (V3){sinf(a) * 8.6f, -.03f, cosf(a) * 8.6f}, (V3){sinf(b) * 8.6f, -.03f, cosf(b) * 8.6f}, i & 1 ? 0x5F5A53 : 0x656058); }
+    Fr tb = {{0, 0, 0}, sinf(turn), cosf(turn)}; box(&tb, -8.5f, 8.5f, -1.7f, 1.7f, -.02f, .12f, 0x7D6148); for (int j = -1; j <= 1; j += 2) { box(&tb, -8.5f, 8.5f, j * .75f - .06f, j * .75f + .06f, .12f, .2f, 0xC9CED2); box(&tb, -8.5f, 8.5f, j * 1.7f - .05f, j * 1.7f + .05f, .7f, .8f, 0xE9A92C); for (int i = 0; i < 5; i++) box(&tb, -8.4f + i * 4.15f, -8.3f + i * 4.15f, j * 1.7f - .05f, j * 1.7f + .05f, .1f, .75f, 0xE9A92C); }
+    for (int i = 0; i < N_ENGINES; i++) {
+        float a = (i - 3.5f) * .29f; Fr f = {{0, 0, 0}, sinf(a), cosf(a)}; bool own = g->eng[i].owned;
+        for (int j = -1; j <= 1; j += 2) box(&f, 9, 31, j * .75f - .06f, j * .75f + .06f, 0, .08f, 0xB9BEC4);
+        box(&f, 13, 31, -1.6f, 1.6f, -.04f, .0f, 0x7A7062); // stall floor
+        float w = 31 * .29f / 2 + .15f; quad(at(&f, 31, -w, 0), at(&f, 31, w, 0), at(&f, 31, w, 8), at(&f, 31, -w, 8), i & 1 ? 0xA9624B : 0xB26A52); // back wall and window
+        quad(at(&f, 30.9f, -1.9f, 3.6f), at(&f, 30.9f, 1.9f, 3.6f), at(&f, 30.9f, 1.9f, 6.4f), at(&f, 30.9f, -1.9f, 6.4f), 0xCFE8F0); for (int j = -1; j <= 1; j++) box(&f, 30.7f, 30.85f, j * 1.2f - .07f, j * 1.2f + .07f, 3.5f, 6.5f, 0xF1E4C6); box(&f, 30.7f, 30.85f, -2, 2, 4.9f, 5.05f, 0xF1E4C6);
+        quad(at(&f, 31, -w, 8), at(&f, 31, w, 8), at(&f, 21, w * .72f, 9.4f), at(&f, 21, -w * .72f, 9.4f), 0x4F6470); // roof
+        Fr s = {{0, 0, 0}, sinf(a + .145f), cosf(a + .145f)}; if (i < N_ENGINES - 1) box(&s, 20.8f, 21.2f, -.2f, .2f, 0, 9.4f, 0x2F5560);
+        if (i == sel && own) continue;
+        Fr m = {at(&f, 19.5f, 0, .08f), -f.fx, -f.fz, 0};
+        if (own) engine_model(&m, i, engine_paint(g, i, 0), engine_paint(g, i, 1), engine_paint(g, i, 2), 0, g->eng[i].kit, 1 - g->care[i].clean / 100);
+        else { engine_model(&m, i, 0x3C4A50, 0x34424A, 0x303C42, 0, 0, 0); Fr n = {at(&f, 14.4f, 0, 0), f.fx, f.fz, 0}; box(&n, 0, .15f, -.9f, .9f, .7f, 1.9f, 0xF1E4C6); box(&n, -.05f, 0, -.32f, .32f, .9f, 1.4f, 0xD9A441); for (int j = -1; j <= 1; j += 2) box(&n, -.05f, 0, j * .22f - .06f, j * .22f + .06f, 1.4f, 1.65f, 0x8A857E); box(&n, -.05f, 0, -.28f, .28f, 1.62f, 1.74f, 0x8A857E); box(&n, 0, .15f, -.1f, .1f, 0, .7f, 0x6E5541); }
+    }
+    if (sel >= 0 && g->eng[sel].owned) { // rolling out of its stall, then turning for a good look
+        float a = (sel - 3.5f) * .29f, r = 19.5f * (1 - k), h = a + 3.14159f; float y = k >= .999f ? turn : h; if (k > .6f) { float u = (k - .6f) / .4f, df = remainderf(turn - h, 6.28318f); y = h + df * u; }
+        Fr m = {{sinf(a) * r, .12f, cosf(a) * r}, sinf(y), cosf(y), 0}; engine_model(&m, sel, engine_paint(g, sel, 0), engine_paint(g, sel, 1), engine_paint(g, sel, 2), -r / .7f, g->eng[sel].kit, 1 - g->care[sel].clean / 100);
+        if (g->care[sel].clean > 95) for (int i = 0; i < 6; i++) { float q = fmodf(t * .7f + i * .37f, 1), z = .28f * sinf(q * 3.1416f); V3 p = at(&m, hf(i + (int)(t * .7f + i * .37f) * 7) * 6 - 3, -1.35f, 1.2f + hf(i * 3 + (int)(t * .7f + i * .37f)) * 1.6f); quad((V3){p.x - z, p.y, p.z - .3f}, (V3){p.x, p.y + z * .25f, p.z - .3f}, (V3){p.x + z, p.y, p.z - .3f}, (V3){p.x, p.y - z * .25f, p.z - .3f}, 0xFFFFFF); quad((V3){p.x, p.y - z, p.z - .3f}, (V3){p.x + z * .25f, p.y, p.z - .3f}, (V3){p.x, p.y + z, p.z - .3f}, (V3){p.x - z * .25f, p.y, p.z - .3f}, 0xFFFFFF); }
+    }
+    return N;
+}
 int scene_build(Vert *out, int max, const Drive *d, float look, float back, float pan, float t, Camera *cam) {
-    O = out; MAXN = max; N = 0; D = d; const Pal *P = &PALS[d->q.weather & 3]; FOG = P->haze;
+    O = out; MAXN = max; N = 0; D = d; const Pal *P = &PALS[d->q.weather % N_WEATHERS]; FOG = P->haze;
     SEA = d->shunt ? 0 : LINES[d->q.line].coast * (d->q.to > d->q.from ? 1 : -1);
-    if (d->q.weather == W_CLEAR) FAR_ = 430; else FAR_ = d->q.weather == W_SUNSET ? 380 : 280;
-    const EngineDef *G = &ENGINES[d->engine];
+    if (d->q.weather == W_CLEAR) FAR_ = 430; else FAR_ = d->q.weather == W_SUNSET ? 380 : d->q.weather == W_LEAVES ? 400 : d->q.weather == W_FOG ? (d->kit == KIT_LAMP ? 150 : 62) : 280;
     float front = d->s, cab = front - 8.2f, alook = fabsf(look); int road = d->shunt ? drive_siding(d) : -1;
     float lat0 = road >= 0 ? siding_off(road, cab - YARD0) : 0, latF = road >= 0 ? siding_off(road, front - YARD0) : 0;
     Fr ef = frame(cab); ef.o = at(&ef, 0, lat0, 0);
@@ -304,6 +430,11 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     V3 eye = at(&ef, -.6f + alook * .5f - back * .2f, el, eh); E = eye;
     cam->yaw = yawE + pan + (look < 0 ? -1 : 1) * 3.14159f * back + look * .06f + .13f * (1 - alook); // keep the track clear of the window bar
     cam->pitch = -.17f + alook * .05f + sway * .3f;
+    bool lift = d->rescue && d->stage == R_LIFT;
+    if (lift) { // stand up on the crane, looking along the line
+        const Stray *v = &d->stray[d->cur]; float side = d->stray[0].lat + d->stray[1].lat > 0 ? 1 : -1; Fr c = frame(d->s + CRANE_LEN); E = eye = at(&c, -2.5f, -side * 3.2f, 6.6f);
+        V3 aim = at(&c, v->s + WAGON_LEN / 2 - d->s - CRANE_LEN, side * 1.3f, 1.8f); cam->yaw = atan2f(aim.x - E.x, aim.z - E.z) + pan; cam->pitch = -.3f; rear = false; dir = 1; back = 0; alook = 0;
+    }
 
     // Sky dome, drawn first and never fogged.
     float hb = -14, hm = 60, ht = 330;
@@ -322,9 +453,9 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         }
     }
     // Sun and clouds.
-    if (d->q.weather < W_RAIN) for (int i = 0; i < 5; i++) {
+    if (d->q.weather < W_RAIN || d->q.weather == W_LEAVES) for (int i = 0; i < 5; i++) {
         float a = i * 1.3f + .4f + t * .002f; if (cosf(a - cam->yaw) < .3f) continue;
-        for (int k = 0; k < 4; k++) { float b = a + k * .055f, w = k == 1 || k == 2 ? 34 : 22; puff((V3){E.x + sinf(b) * 470, E.y + 125 + i * 17 + (k == 1) * 8, E.z + cosf(b) * 470}, cosf(b), sinf(b), w, w * .42f, d->q.weather ? 0xFFE2BE : 0xFFFFFF, 255); }
+        for (int k = 0; k < 4; k++) { float b = a + k * .055f, w = k == 1 || k == 2 ? 34 : 22; puff((V3){E.x + sinf(b) * 470, E.y + 125 + i * 17 + (k == 1) * 8, E.z + cosf(b) * 470}, cosf(b), sinf(b), w, w * .42f, d->q.weather == W_SUNSET ? 0xFFE2BE : 0xFFFFFF, 255); }
     }
     cam->sky = N;
     // Ground strips, coarser with distance.
@@ -343,10 +474,10 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
             if (i == 5) c = P->ballast; else if (i == 4 || i == 6) c = mix(P->ballast, P->grass, .45f);
             if (d->shunt && fabsf(ml) < 14) c = mix(P->ballast, 0x6E655C, .3f + .2f * (i & 1));
             if (hill > .06f && fabsf(ml) > 5) c = hill > .5f && fabsf(ml) < 14 ? mix(P->grass2, 0x8A7D68, .25f) : c;
-            else if (SEA && ml * SEA > 24) c = d->q.weather == W_SUNSET ? 0xC98A78 : d->q.weather == W_CLEAR ? (((int)floorf(s / 10) + i) & 1 ? 0x3FA3C4 : 0x4BB0CE) : 0x6E93A6;
+            else if (SEA && ml * SEA > 24) c = d->q.weather == W_SUNSET ? 0xC98A78 : d->q.weather == W_CLEAR || d->q.weather == W_LEAVES ? (((int)floorf(s / 10) + i) & 1 ? 0x3FA3C4 : 0x4BB0CE) : 0x6E93A6;
             else if (SEA && ml * SEA > 12) c = d->q.weather == W_SNOW ? 0xDDE3E6 : 0xE9D59C;
             if (i == 5) { } // the track bed carries on across the deck
-            else if (dip > .75f && !(SEA && ml * SEA > 24)) c = d->q.weather == W_SUNSET ? 0xC98A78 : d->q.weather == W_CLEAR ? (((int)floorf(ms / 10) + i) & 1 ? 0x3FA3C4 : 0x4BB0CE) : 0x6E93A6;
+            else if (dip > .75f && !(SEA && ml * SEA > 24)) c = d->q.weather == W_SUNSET ? 0xC98A78 : d->q.weather == W_CLEAR || d->q.weather == W_LEAVES ? (((int)floorf(ms / 10) + i) & 1 ? 0x3FA3C4 : 0x4BB0CE) : 0x6E93A6;
             else if (dip > .05f && !(SEA && ml * SEA > 12)) c = mix(P->grass2, 0x8A7050, dip);
             LIT = i > 3 && i < 7 ? glow : 1;
             quad(i == 7 ? pe[1] : prev[i], i == 3 ? pe[0] : prev[i + 1], i == 3 ? ed[0] : row[i + 1], i == 7 ? ed[1] : row[i], c); LIT = 1;
@@ -373,7 +504,8 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         for (int m = 0; m < d->nm; m++) if (d->mark[m].type == M_STATION && cs > d->mark[m].s - 80 && cs < d->mark[m].s + 20) nearSt = true;
         float hill = within(FT_TUNNEL, cs + 3, 45); bool gone = valley(cs + 5) > .02f || valley(cs - 3) > .02f || within(FT_CROSSING, cs, 16) > 0, nofence = gone || within(FT_TUNNEL, cs + 6, 16) > 0;
         Fr f = frame(cs);
-        if (!(c % 4) && !d->shunt && !nofence) { float l = SEA > 0 ? -5.6f : 5.6f; box(&f, -.1f, .1f, l - .1f, l + .1f, -1, 6.5f, 0x6E5541); box(&f, -.08f, .08f, l - .9f, l + .9f, 5.7f, 5.9f, 0x6E5541); }
+        if (!(c % 4) && !d->shunt && !nofence && !(d->rescue && fabsf(cs - d->site) < 30)) { float l = SEA > 0 ? -5.6f : 5.6f; box(&f, -.1f, .1f, l - .1f, l + .1f, -1, 6.5f, 0x6E5541); box(&f, -.08f, .08f, l - .9f, l + .9f, 5.7f, 5.9f, 0x6E5541); }
+        if (d->rescue && cs > d->site - 24 && cs < d->site + 30) continue; // keep the rescue in plain view
         for (int side = -1; side <= 1; side += 2) {
             uint32_t k = hsh(h + side); if (gone) continue; bool sea = SEA && side == SEA && hill < .06f; float base = d->shunt ? 24 : nearSt ? 20 : 9, l = side * (base + hf(k) * 34);
             if (sea) { if (hf(k + 1) < .12f) { float w = side * (45 + hf(k) * 50); box(&f, -2.5f, 2.5f, w - 1, w + 1, -5, -4, 0xF4EBD2); box(&f, -.1f, .1f, w - .1f, w + .1f, -4, 3, 0x6B4A32); tri(at(&f, 0, w, 3), at(&f, 3, w, -3.4f), at(&f, 0, w, -3.4f), hsh(k) & 1 ? 0xE8503A : 0xFFFFFF); } continue; }
@@ -384,12 +516,14 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
             if (far_ < 130 && !nearSt && !d->shunt && !nofence && c % 3) { float y = side * 7.2f, g = ground(cs, y); box(&f, 0, 11.5f, y - .06f, y + .06f, g + .7f, g + .85f, 0x9A7B58); box(&f, 0, .2f, y - .1f, y + .1f, g - .3f, g + 1.1f, 0x8A6B4A); }
         }
     }
+    if (d->q.weather == W_LEAVES && !d->shunt) for (int c = (int)floorf((cab - (rear ? 60 : 4)) / 1.3f), e = (int)floorf((cab + (rear ? 4 : 60)) / 1.3f); c < e; c++) { if (d->kit == KIT_BRUSH && c * 1.3f < d->s) continue; Fr f = frame(c * 1.3f); float l = hf(c) * 4.4f - 2.2f, y = -.02f; quad(at(&f, 0, l, y), at(&f, .3f, l + .2f, y), at(&f, .6f, l, y), at(&f, .3f, l - .2f, y), c & 1 ? 0xE0812A : 0xC4452B); }
     // Signs, signals, stations.
     for (int i = d->nm - 1; i >= 0; i--) {
         const Mark *m = &d->mark[i]; float g = (m->s - cab) * dir; if (g < -80 || g > FAR_ * .9f) continue;
         if (m->type == M_STATION) { station(m, P, t, i == d->nm - 1); continue; }
         if (g < -2) continue;
         if (m->type == M_SIGNAL) { signal_post(m); continue; }
+        if (m->type > M_WHISTLE) continue;
         Fr f = frame(m->s); float l = -2.9f; if (rear) { disc(&f, .05f, l, 2.9f, .85f, 0x8B8F90); } box(&f, -.06f, .06f, l - .06f, l + .06f, -.5f, 2.4f, 0x777777);
         if (m->type == M_LIMIT) { disc(&f, -.1f, l, 2.9f, .85f, 0xD8362C); disc(&f, -.13f, l, 2.9f, .68f, 0xFFFFFF); digit(&f, -.16f, l - .46f, 2.5f, m->value / 10, .4f, 0x1A1A1A); digit(&f, -.16f, l + .06f, 2.5f, m->value % 10, .4f, 0x1A1A1A); }
         else { // whistle board: a yellow square with a W
@@ -398,6 +532,8 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
             for (int k = 0; k < 4; k++) quad(at(&f, -.13f, l + w[k][0] - .08f, w[k][1]), at(&f, -.13f, l + w[k][0] + .08f, w[k][1]), at(&f, -.13f, l + w[k + 1][0] + .08f, w[k + 1][1]), at(&f, -.13f, l + w[k + 1][0] - .08f, w[k + 1][1]), 0x1A1A1A);
         }
     }
+    if (d->rescue) rescue_scene(d, t);
+    drifts(d, cab);
     // Wagons in the yard, and those we are pushing.
     if (d->shunt) {
         for (int i = 0; i < d->nw; i++) if (d->wag[i].siding >= 0) { Fr f = frame(d->wag[i].s); wagon(&f, siding_off(d->wag[i].siding, d->wag[i].s + 4 - YARD0), d->wag[i].color, d->wag[i].want && d->wag[i].want - 1 != d->wag[i].siding, t); }
@@ -408,24 +544,25 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     bool dark = drive_in_tunnel(d, cab); if (dark) LIT = fmaxf(.4f, light(cab, cab));
     // Behind the cab: our bunker, then whatever we are pulling.
     if (back > .02f) {
-        box(&ef, -2.6f, -1.1f, -1.25f, 1.25f, .9f, 2.35f, body0(G)); box(&ef, -2.5f, -1.2f, -1.05f, 1.05f, 2.35f, 2.6f, 0x24211F);
+        box(&ef, -2.6f, -1.1f, -1.25f, 1.25f, .9f, 2.35f, shade(d->paint[0], .95f)); box(&ef, -2.5f, -1.2f, -1.05f, 1.05f, 2.35f, 2.6f, 0x24211F);
         bool goods = d->q.type == Q_CARGO; float L = goods ? WAGON_LEN : 15, s0 = cab - 3.2f;
-        for (int i = 0; i < d->wagons; i++) { s0 -= L; Fr f = frame(s0); if (goods) wagon(&f, 0, (i + d->q.seed) & 3, false, t); else coach(&f, i & 1 ? 0xB03C34 : shade(G->body, .9f)); }
+        for (int i = 0; i < d->wagons; i++) { s0 -= L; Fr f = frame(s0); if (goods) wagon(&f, 0, (i + d->q.seed) & 3, false, t); else coach(&f, i & 1 ? 0xB03C34 : shade(d->paint[0], .9f)); }
     }
     // Our own engine, seen from the cab: boiler, dome, chimney and a running plate.
-    const Fr *f = &ef; float r = .82f, by = 1.95f; uint32_t body = G->body;
+    const Fr *f = &ef; float r = .82f, by = 1.95f; uint32_t body = d->paint[0], trim = d->paint[1];
     box(f, .2f, 8, -1.25f, 1.25f, 1.0f, 1.12f, shade(body, .6f));
     box(f, 7.8f, 8.1f, -1.25f, 1.25f, .7f, 1.25f, 0xC8362C);
     for (int part = 0; part < 4; part++) {
         float s0 = part == 0 ? .1f : part == 1 ? 3.2f : part == 2 ? 3.36f : 6.0f, s1 = part == 0 ? 3.2f : part == 1 ? 3.36f : part == 2 ? 6.0f : 7.6f; float rr = part == 1 ? r + .03f : r;
-        uint32_t c = part == 1 ? G->trim : part == 3 ? 0x2E2B2C : body;
+        uint32_t c = part == 1 ? trim : part == 3 ? 0x2E2B2C : body;
         for (int i = 0; i < 10; i++) { float a = i * .31416f, b = a + .31416f; quad(at(f, s0, cosf(a) * rr, by + sinf(a) * rr), at(f, s1, cosf(a) * rr, by + sinf(a) * rr), at(f, s1, cosf(b) * rr, by + sinf(b) * rr), at(f, s0, cosf(b) * rr, by + sinf(b) * rr), shade(c, .62f + .55f * sinf(a + .3f))); }
     }
     for (int k = 0; k < 2; k++) { // brass dome and chimney
-        float c0 = k ? 6.8f : 4.4f, R0 = k ? .2f : .3f, R1 = k ? .27f : .18f, y0 = by + r - .06f, y1 = y0 + (k ? .55f : .3f); uint32_t c = k ? 0x2E2B2C : G->trim;
+        float c0 = k ? 6.8f : 4.4f, R0 = k ? .2f : .3f, R1 = k ? .27f : .18f, y0 = by + r - .06f, y1 = y0 + (k ? .55f : .3f); uint32_t c = k ? 0x2E2B2C : trim;
         for (int i = 0; i < 8; i++) { float a = i * .7854f, b = a + .7854f; quad(at(f, c0 + sinf(a) * R0, cosf(a) * R0, y0), at(f, c0 + sinf(b) * R0, cosf(b) * R0, y0), at(f, c0 + sinf(b) * R1, cosf(b) * R1, y1), at(f, c0 + sinf(a) * R1, cosf(a) * R1, y1), shade(c, .75f + .35f * cosf(a - 1))); if (!k) tri(at(f, c0 + sinf(a) * R1, cosf(a) * R1, y1), at(f, c0 + sinf(b) * R1, cosf(b) * R1, y1), at(f, c0, 0, y1 + .08f), shade(c, 1.15f)); }
     }
-    LIT = 1;
+    if (d->kit && !d->shunt && !(d->rescue && d->stage > R_FETCH)) fitting(f, 8.2f, d->kit);
+    LIT = 1; if (lift) return N;
     // Translucent things last: steam, then rain or snow.
     float work = d->regulator * (d->reverser ? 1 : 0), cy = cosf(cam->yaw), sy = sinf(cam->yaw);
     for (int i = 0; i < 7; i++) {
@@ -433,11 +570,15 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         V3 p = at(f, 6.8f - age * (.25f + d->v * .06f), .3f * sinf(i * 2.1f + d->puffs) * age * .3f, by + 1.7f + age * .72f);
         puff(p, cy, sy, w, w, 0xFFFFFF, al);
     }
-    if (d->q.weather >= W_RAIN && !dark) for (int i = 0; i < 90; i++) {
-        bool sn = snow; float sp = sn ? 2.2f : 16, x = hf(i * 3) * 24 - 12, z = 2.2f + hf(i * 3 + 1) * 22, y = fmodf(hf(i * 3 + 2) * 12 - t * sp * (.8f + hf(i) * .4f), 12); if (y < 0) y += 12; y -= 5;
-        z = fmodf(z - d->wheel, 22); if (z < 0) z += 22; z += 2.2f; if (sn) x += sinf(t + i) * .5f;
-        V3 c = {E.x + sy * z + cy * x, E.y + y, E.z + cy * z - sy * x}; float w = sn ? .045f : .012f, h = sn ? .045f : .35f; V3 a = {c.x - cy * w, c.y - h, c.z + sy * w}, b = {c.x + cy * w, c.y - h, c.z - sy * w}, e = b, g = a; e.y += 2 * h; g.y += 2 * h;
-        quadA(a, b, e, g, sn ? 0xFFFFFF : 0xDDEBF5, sn ? 230 : 130, false);
+    if (d->spray > 0) for (int i = 0; i < 16; i++) { // snow flying off the plough
+        float a = fmodf(t * 2.2f + hf(i), 1), side = i & 1 ? 1 : -1, w = .25f + a * .7f; puff(at(f, 9 - a * 5, side * (1.2f + a * 4), .6f + a * 3.2f - a * a * 3), cy, sy, w, w, 0xFFFFFF, (int)(230 * (1 - a)));
+    }
+    bool leaves = d->q.weather == W_LEAVES;
+    if (d->q.weather >= W_RAIN && d->q.weather != W_FOG && !dark) for (int i = 0; i < (leaves ? 45 : 90); i++) {
+        bool sn = snow || leaves; float sp = sn ? 2.2f : 16, x = hf(i * 3) * 24 - 12, z = 2.2f + hf(i * 3 + 1) * 22, y = fmodf(hf(i * 3 + 2) * 12 - t * sp * (.8f + hf(i) * .4f), 12); if (y < 0) y += 12; y -= 5;
+        z = fmodf(z - d->wheel, 22); if (z < 0) z += 22; z += 2.2f; if (sn) x += sinf(t + i) * (leaves ? 1.4f : .5f);
+        V3 c = {E.x + sy * z + cy * x, E.y + y, E.z + cy * z - sy * x}; float w = leaves ? .02f + .06f * fabsf(sinf(t * 3 + i)) : sn ? .045f : .012f, h = leaves ? .06f : sn ? .045f : .35f; V3 a = {c.x - cy * w, c.y - h, c.z + sy * w}, b = {c.x + cy * w, c.y - h, c.z - sy * w}, e = b, g = a; e.y += 2 * h; g.y += 2 * h;
+        quadA(a, b, e, g, leaves ? (i % 3 ? 0xE0812A : 0xC4452B) : sn ? 0xFFFFFF : 0xDDEBF5, sn ? 230 : 130, false);
     }
     return N;
 }

@@ -37,12 +37,12 @@ float depth_slider(void) { return 0; }
 void storage_ready(void) {}
 void storage_changed(void) { js_store_save(); }
 void target(Target t, u32 clear) { if (t != ON_TOP_RIGHT_EYE) js_target(t == ON_BOTTOM, clear); }
-void draw_scene(Target t, const Drive *d, float look, float back, float pan, float time, float iod, bool build) {
-    (void)t; (void)iod; (void)build; nverts = scene_build(vb, MAX_VERTS, d, look, back, pan, time, &cam);
+void draw_scene(Target t, SceneFn *fn, u32 sky, float iod, bool build) {
+    (void)t; (void)iod; (void)build; nverts = fn(vb, MAX_VERTS, &cam);
     float c = cosf(cam.yaw), s = sinf(cam.yaw), cp = cosf(cam.pitch), sp = sinf(cam.pitch), f = 1 / tanf(28 * .0174533f), a = 400 / 240.f, n = .2f, F = 700, q = (F + n) / (F - n), k = -2 * F * n / (F - n);
     float X[3] = {c, 0, -s}, Y[3] = {-sp * s, cp, -sp * c}, Z[3] = {cp * s, sp, cp * c}, m[16] = {0};
     for (int i = 0; i < 3; i++) { m[i * 4] = X[i] * f / a; m[i * 4 + 1] = Y[i] * f; m[i * 4 + 2] = Z[i] * q; m[i * 4 + 3] = Z[i]; }
-    m[14] = k; js_scene((int)vb, nverts, cam.sky, (int)m, RGB(scene_sky(d->q.weather))); js_clear_top();
+    m[14] = k; js_scene((int)vb, nverts, cam.sky, (int)m, sky); js_clear_top();
 }
 void rect(float x, float y, float w, float h, u32 c) { js_rect(x, y, w, h, c); }
 void rrect(float x, float y, float w, float h, float r, u32 c) { js_rrect(x, y, w, h, r, c); }

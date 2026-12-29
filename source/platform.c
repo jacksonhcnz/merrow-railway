@@ -36,8 +36,9 @@ static void gfx_exit(void) {
     for (int i = 0; i < 3; i++) C2D_FontFree(fonts[i]);
     C2D_SpriteSheetFree(sheet); C2D_Fini(); C3D_Fini();
 }
-void draw_scene(Target t, const Drive *d, float look, float back, float pan, float time, float iod, bool build) {
-    if (build) { vbi ^= 1; nverts = scene_build(vb[vbi], MAX_VERTS, d, look, back, pan, time, &cam); GSPGPU_FlushDataCache(vb[vbi], nverts * sizeof(Vert)); }
+void draw_scene(Target t, SceneFn *fn, u32 haze, float iod, bool build) {
+    (void)haze;
+    if (build) { vbi ^= 1; nverts = fn(vb[vbi], MAX_VERTS, &cam); GSPGPU_FlushDataCache(vb[vbi], nverts * sizeof(Vert)); }
     C2D_Flush(); C3D_FrameDrawOn(screens[t]);
     C3D_Mtx p, v, m;
     // Our world is x right, y up, z forward: a left-handed view.

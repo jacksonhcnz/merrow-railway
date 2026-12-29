@@ -17,34 +17,42 @@
 typedef struct { const char *name; short x, y; unsigned char size, goods; } StationDef;
 typedef struct {
     const char *name; bool main; unsigned char stops; signed char st[MAX_STOPS];
-    int price; uint32_t color; signed char coast; // which side the sea is on: -1, 0, +1
+    uint32_t color; signed char coast; // which side the sea is on: -1, 0, +1
     float grade; const char *blurb;
 } LineDef;
 typedef struct {
     const char *name, *wheels; uint32_t body, trim;
     int mph; float te, mass; unsigned char pax, goods, shunt; // 1..3 suitability
-    int price, upkeep; const char *blurb;
+    int upkeep; const char *blurb;
 } EngineDef;
 
+#define N_PAINTS 12
+// What it takes to welcome an engine or open a line: engines that have ever been
+// First Rate, and quests of two kinds.
+extern const uint32_t PAINTS[N_PAINTS];
 extern const StationDef STATIONS[N_STATIONS];
 extern const LineDef LINES[N_LINES];
 extern const EngineDef ENGINES[N_ENGINES];
 extern const int LIMITS[4];
+typedef struct { uint8_t first, type[2], n[2]; } Need;
+extern const Need ENGINE_NEED[N_ENGINES], LINE_NEED[N_LINES];
 
 typedef enum { JOB_PASSENGER, JOB_CARGO, JOB_SHUNT, N_JOBS } Job;
 typedef enum { ES_STATION, ES_RUNNING, ES_BROKEN, ES_WORKSHOP } EngState;
-typedef enum { Q_PASSENGER, Q_CARGO, Q_SHUNT, Q_EXPRESS, Q_SPECIAL, N_QTYPES } QType;
-typedef enum { W_CLEAR, W_SUNSET, W_RAIN, W_SNOW } Weather;
+typedef enum { Q_PASSENGER, Q_CARGO, Q_SHUNT, Q_EXPRESS, Q_SPECIAL, Q_RESCUE, N_QTYPES } QType;
+typedef enum { W_CLEAR, W_SUNSET, W_RAIN, W_SNOW, W_FOG, W_LEAVES, N_WEATHERS } Weather;
+typedef enum { KIT_NONE, KIT_PLOUGH, KIT_LAMP, KIT_BRUSH, N_KITS } Kit; // one fitting at a time on the front of an engine
 
 typedef struct { uint8_t limit, signal, blocked; float cond; } Section;
 typedef struct {
-    uint8_t owned, crew; Section sec[MAX_SEC];
+    uint8_t owned, crew, weather, forecast; Section sec[MAX_SEC];
     float pax[MAX_STOPS], cargo[MAX_STOPS]; float today, yesterday;
 } Line;
 typedef struct {
-    uint8_t owned, job, state, firstRate; int8_t line, stop, dir;
+    uint8_t owned, job, state, firstRate; int8_t line, stop, dir; uint8_t kit;
     float useful, cond, pos, timer; int load; float earned;
 } Engine;
+typedef struct { uint8_t paint[3]; float clean, oil; } Care; // paint: body, trim, wheels; 0 = as built
 typedef struct {
     uint8_t live, type, line, from, to, weather, story; uint32_t seed; int reward, days;
 } Quest;
@@ -60,6 +68,8 @@ typedef struct {
     Line line[N_LINES]; Engine eng[N_ENGINES]; Quest quest[N_QUESTS];
     Report now, last; uint8_t reportReady, seenIntro, rescued, over;
     char news[72]; float newsAge;
+    // Added in version 2. Older saves end here.
+    Care care[N_ENGINES]; uint16_t done[N_QTYPES]; uint32_t earned; // quests finished by kind; engines that have been First Rate
 } Game;
 
 void  game_new(Game *g, uint32_t seed);
@@ -68,8 +78,14 @@ float engine_power(const Engine *e);          // 0..1 how well it works right no
 int   job_stars(int engine, int job);
 int   quest_job(int qtype);
 bool  engine_assign(Game *g, int e, int line, int job); // line -1 = shed
-bool  buy_line(Game *g, int l);
-bool  buy_engine(Game *g, int e);
+int   first_rates(const Game *g);
+int   need_have(const Game *g, const Need *n, int i); // i: 0 First Rate engines, 1 and 2 quests
+int   need_want(const Need *n, int i);
+bool  need_met(const Game *g, const Need *n);
+bool  line_joins(const Game *g, int l);
+uint32_t engine_paint(const Game *g, int e, int part);
+void  engine_cleaned(Game *g, int e);
+void  engine_oiled(Game *g, int e);
 int   service_cost(const Game *g, int e);
 bool  service_engine(Game *g, int e);
 int   relay_cost(const Game *g, int l, int s);
@@ -87,6 +103,13 @@ const char *quest_story(const Quest *q);
 const char *qtype_name(int t);
 float section_px(int l, int s);
 void  engine_xy(const Game *g, int e, float *x, float *y);
+int   kit_for(int weather);                     // the fitting a kind of weather calls for
+const char *kit_name(int kit);
+const char *weather_name(int weather);
+void  engine_fit(Game *g, int e, int kit);
+float weather_pace(const Game *g, int e);      // how much the weather slows an engine at work
+int   rescue_section(const Quest *q);          // where the rescue is needed
+void  game_upgrade(Game *g);                   // brings a save from an older version up to date
 bool  game_valid(const Game *g);
 uint32_t rnd(uint32_t *s);
 float rndf(uint32_t *s);
