@@ -2,7 +2,7 @@
 #include <math.h>
 #include <string.h>
 typedef struct { float x, y, z; } V3;
-static Vert *O; static int N, MAXN; static V3 E; static uint32_t FOG; static float FAR_ = 420; static const Drive *D;
+static Vert *O; static int N, MAXN; static V3 E; static uint32_t FOG; static float FAR_ = 420; static const Drive *D; static float LIT = 1; // LIT darkens things inside tunnels
 
 static uint32_t hsh(uint32_t a) { a ^= a >> 16; a *= 0x7feb352d; a ^= a >> 15; a *= 0x846ca68b; return a ^ (a >> 16); }
 static float hf(uint32_t a) { return (hsh(a) & 0xffff) / 65535.0f; }
@@ -22,12 +22,14 @@ static inline void put(V3 p, uint32_t c, int a) { O[N++] = (Vert){p.x - E.x, p.y
 static void quadA(V3 a, V3 b, V3 c, V3 d, uint32_t col, int al, bool fog) {
     if (N + 6 > MAXN) return;
     if (fog) { float x = a.x - E.x, z = a.z - E.z, q = sqrtf(x * x + z * z) / FAR_; col = mix(col, FOG, q * q * 1.05f); }
+    if (LIT < 1) col = shade(col, LIT);
     put(a, col, al); put(b, col, al); put(c, col, al); put(a, col, al); put(c, col, al); put(d, col, al);
 }
 static void quad(V3 a, V3 b, V3 c, V3 d, uint32_t col) { quadA(a, b, c, d, col, 255, true); }
 static void tri(V3 a, V3 b, V3 c, uint32_t col) {
     if (N + 3 > MAXN) return;
     float x = a.x - E.x, z = a.z - E.z, q = sqrtf(x * x + z * z) / FAR_; col = mix(col, FOG, q * q * 1.05f);
+    if (LIT < 1) col = shade(col, LIT);
     put(a, col, 255); put(b, col, 255); put(c, col, 255);
 }
 // A frame that sits on the track: s along, lat to the right, h up.
@@ -75,8 +77,37 @@ static const Pal PALS[4] = {
 };
 uint32_t scene_sky(int w) { return PALS[w & 3].haze; }
 
-static int SEA; 
+static int SEA;
+static float ramp(float v) { v = v < 0 ? 0 : v > 1 ? 1 : v; return v * v * (3 - 2 * v); }
+// How far a place is into a feature: 1 inside it, fading to 0 over `edge` metres outside.
+static float within(int type, float s, float edge) {
+    float m = 0;
+    for (int i = 0; i < D->nf; i++) if (D->feat[i].type == type) { const Feat *f = &D->feat[i]; float o = s < f->s0 ? f->s0 - s : s > f->s1 ? s - f->s1 : 0, v = o <= 0 ? 1 : ramp(1 - o / edge); if (v > m) m = v; }
+    return m;
+}
+// Valleys start inside the bridge so its ends rest on the bank.
+static float valley(float s) {
+    float m = 0;
+    for (int i = 0; i < D->nf; i++) if (D->feat[i].type == FT_BRIDGE) { float in = fminf(s - D->feat[i].s0, D->feat[i].s1 - s), v = ramp(in / 14); if (v > m) m = v; }
+    return m;
+}
+// Daylight on the track: dim in a tunnel, with a glow near each mouth and round our lamp.
+static float light(float s, float cab) {
+    for (int i = 0; i < D->nf; i++) if (D->feat[i].type == FT_TUNNEL && s > D->feat[i].s0 && s < D->feat[i].s1) {
+        float in = fminf(s - D->feat[i].s0, D->feat[i].s1 - s), v = .14f + .8f * expf(-in / 9), lamp = .5f - fabsf(s - cab - 14) * .014f; return fminf(1, fmaxf(v, lamp));
+    }
+    return 1;
+}
+static float ground0(float s, float lat);
 static float ground(float s, float lat) {
+    float h = ground0(s, lat), a = fabsf(lat), v;
+    if (!D->nf) return h;
+    if ((v = within(FT_CROSSING, s, 22)) > 0 && !(SEA && lat * SEA > 24)) h += (-.3f - h) * v; // roads cross on the level
+    if ((v = valley(s)) > 0) { float floor_ = SEA ? -5 : -7.5f; if (h > floor_) h += (floor_ - h) * v; }
+    if (a > 5 && (v = within(FT_TUNNEL, s, 45)) > 0) { float top = a < 13 ? 7.2f + (a - 4.4f) * .25f : a < 30 ? 9.4f + (a - 13) * .15f : a < 62 ? 12 - (a - 30) * .06f : 10; h += (top - h) * v; }
+    return h;
+}
+static float ground0(float s, float lat) {
     float a = fabsf(lat);
     if (a < 4) return -0.25f;
     if (SEA && lat * SEA > 24) return -5.0f;
@@ -137,9 +168,10 @@ static void wagon(const Fr *f, float lat, int color, bool marked, float t) {
     else { box(f, 0.5f, L - .2f, lat - 1.2f, lat + 1.2f, 1.05f, 2.3f, c); for (int i = 0; i < 3; i++) box(f, 1 + i * 2.4f, 2.8f + i * 2.4f, lat - .8f, lat + .8f, 2.3f, 3.0f, 0xB98A55); }
     if (marked) { float y = 4.6f + .2f * sinf(t * 4); V3 p = at(f, L / 2, lat, y - .7f); tri(p, at(f, L / 2, lat - .7f, y + .3f), at(f, L / 2, lat + .7f, y + .3f), 0xFFD23C); }
 }
+static float RAILCAB;
 static void rails(float s0, float s1, float step, int siding, uint32_t rail) {
     for (float s = s0; s < s1; s += step) {
-        Fr a = frame(s), b = frame(s + step); float o0 = siding < 0 ? 0 : siding_off(siding, s - YARD0), o1 = siding < 0 ? 0 : siding_off(siding, s + step - YARD0);
+        LIT = light(s + step / 2, RAILCAB); Fr a = frame(s), b = frame(s + step); float o0 = siding < 0 ? 0 : siding_off(siding, s - YARD0), o1 = siding < 0 ? 0 : siding_off(siding, s + step - YARD0);
         if (siding >= 0) { quad(at(&a, 0, o0 - 1.5f, -.14f), at(&a, 0, o0 + 1.5f, -.14f), at(&b, 0, o1 + 1.5f, -.14f), at(&b, 0, o1 - 1.5f, -.14f), 0x8C837A); }
         for (int k = -1; k <= 1; k += 2) {
             float l = k * .72f;
@@ -168,6 +200,69 @@ static void station(const Mark *m, const Pal *P, float t, bool terminus) {
         for (int i = 0; i < 4; i++) quad(at(&k, 0, (1.2f + (i & 1) * .35f) * side, 2.6f + (i >> 1) * .35f), at(&k, 0, (1.55f + (i & 1) * .35f) * side, 2.6f + (i >> 1) * .35f), at(&k, 0, (1.55f + (i & 1) * .35f) * side, 2.95f + (i >> 1) * .35f), at(&k, 0, (1.2f + (i & 1) * .35f) * side, 2.95f + (i >> 1) * .35f), ((i ^ (i >> 1)) & 1) ? 0x202020 : 0xFFFFFF);
     }
     (void)P;
+}
+// ---- tunnels, bridges and crossings
+static const float ARCH[7][2] = {{-3.1f, -.3f}, {-3.1f, 3.3f}, {-2.0f, 4.9f}, {0, 5.5f}, {2.0f, 4.9f}, {3.1f, 3.3f}, {3.1f, -.3f}};
+static void tunnel(const Feat *t, float cab) {
+    static const uint32_t stone[4] = {0xB5A58C, 0xA8705A, 0x9AA0A0, 0xB08A62}; uint32_t c = stone[t->style], cap = D->q.weather == W_SNOW ? 0xF4F8FA : shade(c, 1.12f);
+    int n = (int)((t->s1 - t->s0) / 7) + 1; float L = (t->s1 - t->s0) / n;
+    for (int i = 0; i < n; i++) {
+        float s = t->s0 + i * L; if (fabsf(s - cab) > FAR_) continue;
+        Fr a = frame(s), b = frame(s + L); float la = light(s + .1f, cab), lb = light(s + L - .1f, cab);
+        for (int k = 0; k < 6; k++) { LIT = (la + lb) / 2 * (i & 1 ? 1 : .88f); quadA(at(&a, 0, ARCH[k][0], ARCH[k][1]), at(&a, 0, ARCH[k + 1][0], ARCH[k + 1][1]), at(&b, 0, ARCH[k + 1][0], ARCH[k + 1][1]), at(&b, 0, ARCH[k][0], ARCH[k][1]), shade(0x9C8372, .8f + .06f * k), 255, false); }
+        LIT = 1;
+    }
+    for (int e = 0; e < 2; e++) { // a stone face at each mouth
+        Fr f = frame(e ? t->s1 : t->s0); float o = e ? .06f : -.06f, top = 8.2f;
+        for (int k = -1; k <= 1; k += 2) quad(at(&f, 0, k * 3.1f, -1), at(&f, 0, k * 9.5f, -1), at(&f, 0, k * 9.5f, top), at(&f, 0, k * 3.1f, top), c);
+        for (int k = 1; k < 5; k++) quad(at(&f, 0, ARCH[k][0], ARCH[k][1]), at(&f, 0, ARCH[k + 1][0], ARCH[k + 1][1]), at(&f, 0, ARCH[k + 1][0], top), at(&f, 0, ARCH[k][0], top), c);
+        for (int k = 0; k < 6; k++) quad(at(&f, o, ARCH[k][0], ARCH[k][1]), at(&f, o, ARCH[k + 1][0], ARCH[k + 1][1]), at(&f, o, ARCH[k + 1][0] * 1.17f, k == 5 ? -.3f : ARCH[k + 1][1] * 1.1f), at(&f, o, ARCH[k][0] * 1.17f, k ? ARCH[k][1] * 1.1f : -.3f), shade(c, k & 1 ? .78f : .86f));
+        box(&f, -.5f, .5f, -9.9f, 9.9f, top, top + .5f, cap);
+        for (int k = -1; k <= 1; k += 2) box(&f, -.5f, .5f, k * 8.6f - .8f, k * 8.6f + .8f, -1, top + 1.1f, shade(c, .92f));
+    }
+}
+static void bridge(const Feat *b, float cab) {
+    bool steel = b->style & 1; float base = SEA ? -5.5f : -8; uint32_t stone = b->style & 2 ? 0xB06A50 : 0xB9AB92, iron = b->style & 2 ? 0xA8402F : 0x3F7C6C;
+    int n = (int)((b->s1 - b->s0) / 9) + 1; float L = (b->s1 - b->s0) / n;
+    for (int i = 0; i < n; i++) {
+        float s = b->s0 + i * L; if (fabsf(s - cab) > FAR_) continue;
+        Fr f = frame(s), g = frame(s + L);
+        #define SPAN(la, ha, lb, hb, c) quad(at(&f, 0, la, ha), at(&f, 0, lb, hb), at(&g, 0, lb, hb), at(&g, 0, la, ha), c)
+        SPAN(-2.7f, -.09f, 2.7f, -.09f, steel ? 0x6B625A : 0x9C9287); // deck
+        for (int k = -1; k <= 1; k += 2) {
+            float x = k * 2.7f, y = k * 3.0f;
+            if (steel) {
+                SPAN(x, -1.3f, x, .5f, shade(iron, .8f)); SPAN(x, .5f, y, .5f, iron); SPAN(x, 2.5f, y, 2.5f, iron); SPAN(x, 2.25f, x, 2.5f, shade(iron, .85f));
+                box(&f, 0, .3f, x < y ? x : y, x < y ? y : x, .5f, 2.4f, iron);
+                float d = .3f; V3 p = at(&f, 0, x, i & 1 ? .5f : 2.3f), q = at(&g, 0, x, i & 1 ? 2.3f : .5f), P = p, Q = q; P.y += d; Q.y += d; quad(p, q, Q, P, shade(iron, .9f)); // zigzag bracing
+            } else { SPAN(x, -1.6f, x, .75f, shade(stone, .82f)); SPAN(y, -1.6f, y, .75f, shade(stone, .7f)); SPAN(x, .75f, y, .75f, D->q.weather == W_SNOW ? 0xF4F8FA : shade(stone, 1.1f)); }
+        }
+        if (i) { float w = steel ? .5f : .9f; box(&f, -w, w, -2.5f, 2.5f, base, -1.2f, shade(stone, .9f)); }
+        #undef SPAN
+    }
+    for (int e = 0; e < 2; e++) { Fr f = frame(e ? b->s1 : b->s0); float o = e ? -1 : 0; box(&f, o - .6f, o + 1.6f, -3.6f, -2.6f, -2, 1.4f, stone); box(&f, o - .6f, o + 1.6f, 2.6f, 3.6f, -2, 1.4f, stone); }
+}
+static void crossing(const Feat *c, float t) {
+    Fr f = frame((c->s0 + c->s1) / 2); float mid = (c->s0 + c->s1) / 2, w = 3.2f; uint32_t road = D->q.weather == W_SNOW ? 0xC4CBD2 : 0x5E5C5E; uint32_t h = hsh((uint32_t)(c->style * 31 + D->q.line * 7 + 3));
+    for (int k = -1; k <= 1; k += 2) {
+        float end = SEA == k ? 23 : 110, l = 2.3f, ph = -.05f;
+        while (l < end) { float m = l + (l < 20 ? 6 : 15); if (m > end) m = end; float q = ground(mid, k * m) + .22f; quad(at(&f, -w, k * l, ph), at(&f, w, k * l, ph), at(&f, w, k * m, q), at(&f, -w, k * m, q), road); if (l > 5) quad(at(&f, -.12f, k * l, ph + .04f), at(&f, .12f, k * l, ph + .04f), at(&f, .12f, k * (l + (m - l) * .5f), (ph + q) / 2 + .04f), at(&f, -.12f, k * (l + (m - l) * .5f), (ph + q) / 2 + .04f), 0xF1E9D2); l = m; ph = q; }
+        quad(at(&f, -w, k * .85f, .12f), at(&f, w, k * .85f, .12f), at(&f, w, k * 2.4f, -.02f), at(&f, -w, k * 2.4f, -.02f), 0x7D6148);
+        // Gate shut across the road, with its red target and a pair of winking lamps.
+        float g = k * 4.3f; for (int i = 0; i < 3; i++) box(&f, -w - .3f, w + .3f, g - .05f, g + .05f, .3f + i * .42f, .45f + i * .42f, 0xF7F4EA);
+        for (int i = -1; i <= 1; i++) box(&f, i * w - .1f, i * w + .1f, g - .09f, g + .09f, -.3f, i ? 1.7f : 1.35f, 0xF7F4EA);
+        for (int i = 0; i < 8; i++) { float a = i * .7854f, b = a + .7854f; tri(at(&f, 0, g + k * .08f, .85f), at(&f, cosf(a) * .45f, g + k * .08f, .85f + sinf(a) * .45f), at(&f, cosf(b) * .45f, g + k * .08f, .85f + sinf(b) * .45f), 0xD8362C); tri(at(&f, 0, g - k * .08f, .85f), at(&f, cosf(a) * .45f, g - k * .08f, .85f + sinf(a) * .45f), at(&f, cosf(b) * .45f, g - k * .08f, .85f + sinf(b) * .45f), 0xD8362C); }
+        float ps = -k * (w + .9f); box(&f, ps - .07f, ps + .07f, g - .07f, g + .07f, -.3f, 2.9f, 0x3A3A3A); box(&f, ps - .08f, ps + .08f, g - .65f, g + .65f, 2.3f, 2.95f, 0x222222);
+        bool blink = fmodf(t, 1) < .5f; for (int i = -1; i <= 1; i += 2) for (int v = -1; v <= 1; v += 2) disc(&f, ps + v * .1f, g + i * .33f, 2.62f, .2f, (i > 0) == blink ? 0xFF4030 : 0x5A1C18);
+        // Somebody waiting: a car, a tractor or a delivery van.
+        uint32_t who = hsh(h + k + 1); static const uint32_t paint[5] = {0x2F7FD0, 0xE8A23A, 0x4A9A55, 0xC8483C, 0xF1E4C6}; uint32_t col = paint[who % 5]; int kind = (who >> 4) % 3; float x = -k * 1.4f, n = k * 6.0f, o = k * (kind == 1 ? 9.2f : 10.2f), lo = n < o ? n : o, hi = n < o ? o : n, y = ground(mid, k * 8) + .2f;
+        for (int i = 0; i < 2; i++) for (int v = -1; v <= 1; v += 2) { float r = kind == 1 && i ? .75f : .38f, wl = i ? o - k * 1.0f : n + k * .8f; box(&f, x + v * .8f - .14f, x + v * .8f + .14f, wl - r, wl + r, y, y + r * 1.8f, 0x242424); }
+        if (kind == 0) { box(&f, x - .85f, x + .85f, lo, hi, y + .35f, y + 1.05f, col); box(&f, x - .7f, x + .7f, lo + 1.1f, hi - .8f, y + 1.05f, y + 1.65f, 0x86AFC0); box(&f, x - .72f, x + .72f, lo + 1.1f, hi - .8f, y + 1.65f, y + 1.75f, col); }
+        else if (kind == 1) { box(&f, x - .4f, x + .4f, lo, hi, y + .6f, y + 1.4f, 0xC8483C); float cx_ = o - k * .9f; box(&f, x - .6f, x + .6f, cx_ - .65f, cx_ + .65f, y + 2.4f, y + 2.5f, 0x7A2A22); box(&f, x - .2f, x + .2f, cx_ - .2f, cx_ + .2f, y + 1.4f, y + 2.4f, 0x2F6E78); }
+        else { box(&f, x - .95f, x + .95f, lo, hi, y + .4f, y + 1.3f, col); float a = n + k * 1.0f; box(&f, x - .95f, x + .95f, a < o ? a : o, a < o ? o : a, y + 1.3f, y + 2.5f, col); box(&f, x - .8f, x + .8f, (n + k * .3f) < a ? n + k * .3f : a, (n + k * .3f) < a ? a : n + k * .3f, y + 1.3f, y + 2.0f, 0x86AFC0); }
+    }
+    quad(at(&f, -w, -.6f, .12f), at(&f, w, -.6f, .12f), at(&f, w, .6f, .12f), at(&f, -w, .6f, .12f), 0x7D6148);
+    float hs = SEA > 0 ? -1 : 1; Fr k = frame(mid + 11); house(&k, hs * 11, -.3f, 0xF1E4C6, 0x54707C, 5, 7, D->q.weather == W_SNOW); // keeper's cottage
 }
 static void signal_post(const Mark *m) {
     Fr f = frame(m->s); float l = -2.6f; bool go = m->clear;
@@ -235,42 +330,58 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     // Ground strips, coarser with distance.
     static const float LAT[11] = {-130, -62, -30, -13, -4.4f, -1.7f, 1.7f, 4.4f, 13, 30, 62};
     static const float LATR = 130;
-    float s = floorf((cab - 14 * dir) / 5) * 5; V3 prev[12]; bool have = false;
+    float s = floorf((cab - 14 * dir) / 5) * 5; V3 prev[12], pe[2]; bool have = false, ptun = false; float ps = 0;
     while ((s - cab) * dir < FAR_) {
         Fr f = frame(s); V3 row[12];
         for (int i = 0; i < 12; i++) { float l = i < 11 ? LAT[i] : LATR; row[i] = at(&f, 0, l, fabsf(l) < 2 ? -.12f : ground(s, l)); }
+        // In a tunnel the hillside starts high above the track, which runs on level beneath.
+        bool tun = drive_in_tunnel(d, s); V3 ed[2] = {row[4], row[7]}; if (tun) { ed[0].y = ed[1].y = f.o.y + 7.2f; }
+        float ms = (s + ps) / 2, hill = within(FT_TUNNEL, ms, 45), dip = valley(ms), glow = light(ms, cab);
+        if (have && tun && ptun) { V3 a = pe[0], b = ed[0]; a.x = (pe[0].x + pe[1].x) / 2; a.z = (pe[0].z + pe[1].z) / 2; a.y += .5f; b.x = (ed[0].x + ed[1].x) / 2; b.z = (ed[0].z + ed[1].z) / 2; b.y += .5f; quad(pe[0], a, b, ed[0], P->grass); quad(a, pe[1], ed[1], b, P->grass2); }
         if (have) for (int i = 0; i < 11; i++) {
             float ml = (i < 10 ? LAT[i] + LAT[i + 1] : LAT[10] + LATR) / 2; uint32_t c = ((int)floorf(s / 20) + i) & 1 ? P->grass : P->grass2;
             if (i == 5) c = P->ballast; else if (i == 4 || i == 6) c = mix(P->ballast, P->grass, .45f);
             if (d->shunt && fabsf(ml) < 14) c = mix(P->ballast, 0x6E655C, .3f + .2f * (i & 1));
-            if (SEA && ml * SEA > 24) c = d->q.weather == W_SUNSET ? 0xC98A78 : d->q.weather == W_CLEAR ? (((int)floorf(s / 10) + i) & 1 ? 0x3FA3C4 : 0x4BB0CE) : 0x6E93A6;
+            if (hill > .06f && fabsf(ml) > 5) c = hill > .5f && fabsf(ml) < 14 ? mix(P->grass2, 0x8A7D68, .25f) : c;
+            else if (SEA && ml * SEA > 24) c = d->q.weather == W_SUNSET ? 0xC98A78 : d->q.weather == W_CLEAR ? (((int)floorf(s / 10) + i) & 1 ? 0x3FA3C4 : 0x4BB0CE) : 0x6E93A6;
             else if (SEA && ml * SEA > 12) c = d->q.weather == W_SNOW ? 0xDDE3E6 : 0xE9D59C;
-            quad(prev[i], prev[i + 1], row[i + 1], row[i], c);
+            if (i == 5) { } // the track bed carries on across the deck
+            else if (dip > .75f && !(SEA && ml * SEA > 24)) c = d->q.weather == W_SUNSET ? 0xC98A78 : d->q.weather == W_CLEAR ? (((int)floorf(ms / 10) + i) & 1 ? 0x3FA3C4 : 0x4BB0CE) : 0x6E93A6;
+            else if (dip > .05f && !(SEA && ml * SEA > 12)) c = mix(P->grass2, 0x8A7050, dip);
+            LIT = i > 3 && i < 7 ? glow : 1;
+            quad(i == 7 ? pe[1] : prev[i], i == 3 ? pe[0] : prev[i + 1], i == 3 ? ed[0] : row[i + 1], i == 7 ? ed[1] : row[i], c); LIT = 1;
         }
-        memcpy(prev, row, sizeof prev); have = true; float gone = (s - cab) * dir; s += dir * (gone < 60 ? 5 : gone < 160 ? 10 : 25);
+        memcpy(prev, row, sizeof prev); memcpy(pe, ed, sizeof pe); ptun = tun; ps = s; have = true; float gone = (s - cab) * dir; s += dir * (gone < 60 ? 5 : gone < 160 ? 10 : 25);
     }
+    RAILCAB = cab;
     // Sleepers and rails.
-    for (float k = floorf((cab - (rear ? 42 : 6)) / 1.1f) * 1.1f; k < cab + (rear ? 6 : 42); k += 1.1f) { Fr f = frame(k); quad(at(&f, 0, -1.25f, -.05f), at(&f, 0, 1.25f, -.05f), at(&f, .45f, 1.25f, -.05f), at(&f, .45f, -1.25f, -.05f), 0x5B4637); }
+    for (float k = floorf((cab - (rear ? 42 : 6)) / 1.1f) * 1.1f; k < cab + (rear ? 6 : 42); k += 1.1f) { Fr f = frame(k); LIT = light(k, cab); quad(at(&f, 0, -1.25f, -.05f), at(&f, 0, 1.25f, -.05f), at(&f, .45f, 1.25f, -.05f), at(&f, .45f, -1.25f, -.05f), 0x5B4637); LIT = 1; }
     uint32_t rail = d->q.weather == W_SUNSET ? 0xFFDDB0 : 0xD5DAE0;
     if (d->shunt) for (int k = 0; k < 3; k++) { rails(k == 2 ? (rear ? cab - 200 : cab - 14) : YARD0, YARD0 + YARD_END + 2, 5, k, rail); Fr f = frame(YARD0 + YARD_END + 1); float o = siding_off(k, YARD_END); box(&f, 0, .6f, o - 1.3f, o + 1.3f, .7f, 1.4f, 0xC23A30); box(&f, .6f, 2, o - .9f, o + .9f, 0, 1.2f, 0x55504A); }
     else if (rear) { rails(cab - 60, cab + 14, 5, -1, rail); rails(cab - 240, cab - 60, 15, -1, rail); }
     else { rails(cab - 14, cab + 60, 5, -1, rail); rails(cab + 60, cab + 240, 15, -1, rail); }
 
+    LIT = 1;
+    for (int i = 0; i < d->nf; i++) {
+        const Feat *q = &d->feat[i]; float a = (q->s0 - cab) * dir, b = (q->s1 - cab) * dir; if ((a > FAR_ * .95f && b > FAR_ * .95f) || (a < -30 && b < -30)) continue;
+        if (q->type == FT_TUNNEL) tunnel(q, cab); else if (q->type == FT_BRIDGE) bridge(q, cab); else crossing(q, t);
+    }
     // Lineside: everything is placed from a hash of its position, so it never needs storing.
     bool snow = d->q.weather == W_SNOW;
     for (int c = (int)floorf((cab - (rear ? FAR_ * .8f : 20)) / 12), e = (int)floorf((cab + (rear ? 20 : FAR_ * .8f)) / 12); c < e; c++) {
         uint32_t h = hsh(c * 977 + d->q.seed); float cs = c * 12 + 3; bool nearSt = false;
         for (int m = 0; m < d->nm; m++) if (d->mark[m].type == M_STATION && cs > d->mark[m].s - 80 && cs < d->mark[m].s + 20) nearSt = true;
+        float hill = within(FT_TUNNEL, cs + 3, 45); bool gone = valley(cs + 5) > .02f || valley(cs - 3) > .02f || within(FT_CROSSING, cs, 16) > 0, nofence = gone || within(FT_TUNNEL, cs + 6, 16) > 0;
         Fr f = frame(cs);
-        if (!(c % 4) && !d->shunt) { float l = SEA > 0 ? -5.6f : 5.6f; box(&f, -.1f, .1f, l - .1f, l + .1f, -1, 6.5f, 0x6E5541); box(&f, -.08f, .08f, l - .9f, l + .9f, 5.7f, 5.9f, 0x6E5541); }
+        if (!(c % 4) && !d->shunt && !nofence) { float l = SEA > 0 ? -5.6f : 5.6f; box(&f, -.1f, .1f, l - .1f, l + .1f, -1, 6.5f, 0x6E5541); box(&f, -.08f, .08f, l - .9f, l + .9f, 5.7f, 5.9f, 0x6E5541); }
         for (int side = -1; side <= 1; side += 2) {
-            uint32_t k = hsh(h + side); bool sea = SEA && side == SEA; float base = d->shunt ? 24 : nearSt ? 20 : 9, l = side * (base + hf(k) * 34);
+            uint32_t k = hsh(h + side); if (gone) continue; bool sea = SEA && side == SEA && hill < .06f; float base = d->shunt ? 24 : nearSt ? 20 : 9, l = side * (base + hf(k) * 34);
             if (sea) { if (hf(k + 1) < .12f) { float w = side * (45 + hf(k) * 50); box(&f, -2.5f, 2.5f, w - 1, w + 1, -5, -4, 0xF4EBD2); box(&f, -.1f, .1f, w - .1f, w + .1f, -4, 3, 0x6B4A32); tri(at(&f, 0, w, 3), at(&f, 3, w, -3.4f), at(&f, 0, w, -3.4f), hsh(k) & 1 ? 0xE8503A : 0xFFFFFF); } continue; }
             float gh = ground(cs, l), p = hf(k + 2), far_ = fabsf(cs - cab);
             if (p < .55f || (snow && p < .7f)) tree(&f, l, gh - .2f, .9f + hf(k + 3) * .9f, hsh(k) & 1 ? P->leaf : P->leaf2, snow || (k & 8) || LINES[d->q.line].grade > .01f);
-            else if (p < .66f && fabsf(l) > 15) { static const uint32_t w[4] = {0xF1E4C6, 0xE7B79A, 0xD9E2D0, 0xF4F0E6}, r[4] = {0xA9513F, 0x54707C, 0x8A5A3C, 0x7A3B58}; house(&f, l, gh, w[k & 3], r[(k >> 2) & 3], 6, 8, snow); }
+            else if (p < .66f && fabsf(l) > 15 && hill <= 0) { static const uint32_t w[4] = {0xF1E4C6, 0xE7B79A, 0xD9E2D0, 0xF4F0E6}, r[4] = {0xA9513F, 0x54707C, 0x8A5A3C, 0x7A3B58}; house(&f, l, gh, w[k & 3], r[(k >> 2) & 3], 6, 8, snow); }
             else if (p < .82f && far_ < 150 && !snow) for (int i = 0; i < 3; i++) { float x = i * 2.2f - 2, y = l + side * hf(k + i + 9) * 4, g = ground(cs + x, y); box(&f, x - .6f, x + .6f, y - .35f, y + .35f, g + .45f, g + 1.15f, 0xF7F4EA); box(&f, x + .5f, x + .95f, y - .2f, y + .2f, g + .8f, g + 1.25f, 0x4A403A); }
-            if (far_ < 130 && !nearSt && !d->shunt && c % 3) { float y = side * 7.2f, g = ground(cs, y); box(&f, 0, 11.5f, y - .06f, y + .06f, g + .7f, g + .85f, 0x9A7B58); box(&f, 0, .2f, y - .1f, y + .1f, g - .3f, g + 1.1f, 0x8A6B4A); }
+            if (far_ < 130 && !nearSt && !d->shunt && !nofence && c % 3) { float y = side * 7.2f, g = ground(cs, y); box(&f, 0, 11.5f, y - .06f, y + .06f, g + .7f, g + .85f, 0x9A7B58); box(&f, 0, .2f, y - .1f, y + .1f, g - .3f, g + 1.1f, 0x8A6B4A); }
         }
     }
     // Signs, signals, stations.
@@ -294,6 +405,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         Fr f = frame(YARD0 + 60); house(&f, -15, -.5f, 0xC98F62, 0x54707C, 8, 26, snow);
         for (int k = 0; k < 3; k++) { Fr n = frame(YARD0 + YARD_CLEAR - 6); float o = siding_off(k, 60) + 2.2f; box(&n, -.05f, .05f, o - .05f, o + .05f, 0, 1.6f, 0x777777); quad(at(&n, -.08f, o - .5f, 1.5f), at(&n, -.08f, o + .5f, 1.5f), at(&n, -.08f, o + .5f, 2.7f), at(&n, -.08f, o - .5f, 2.7f), 0x2F6E78); digit(&n, -.1f, o - .2f, 1.7f, k + 1, .4f, 0xFFFFFF); }
     }
+    bool dark = drive_in_tunnel(d, cab); if (dark) LIT = fmaxf(.4f, light(cab, cab));
     // Behind the cab: our bunker, then whatever we are pulling.
     if (back > .02f) {
         box(&ef, -2.6f, -1.1f, -1.25f, 1.25f, .9f, 2.35f, body0(G)); box(&ef, -2.5f, -1.2f, -1.05f, 1.05f, 2.35f, 2.6f, 0x24211F);
@@ -313,6 +425,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         float c0 = k ? 6.8f : 4.4f, R0 = k ? .2f : .3f, R1 = k ? .27f : .18f, y0 = by + r - .06f, y1 = y0 + (k ? .55f : .3f); uint32_t c = k ? 0x2E2B2C : G->trim;
         for (int i = 0; i < 8; i++) { float a = i * .7854f, b = a + .7854f; quad(at(f, c0 + sinf(a) * R0, cosf(a) * R0, y0), at(f, c0 + sinf(b) * R0, cosf(b) * R0, y0), at(f, c0 + sinf(b) * R1, cosf(b) * R1, y1), at(f, c0 + sinf(a) * R1, cosf(a) * R1, y1), shade(c, .75f + .35f * cosf(a - 1))); if (!k) tri(at(f, c0 + sinf(a) * R1, cosf(a) * R1, y1), at(f, c0 + sinf(b) * R1, cosf(b) * R1, y1), at(f, c0, 0, y1 + .08f), shade(c, 1.15f)); }
     }
+    LIT = 1;
     // Translucent things last: steam, then rain or snow.
     float work = d->regulator * (d->reverser ? 1 : 0), cy = cosf(cam->yaw), sy = sinf(cam->yaw);
     for (int i = 0; i < 7; i++) {
@@ -320,7 +433,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         V3 p = at(f, 6.8f - age * (.25f + d->v * .06f), .3f * sinf(i * 2.1f + d->puffs) * age * .3f, by + 1.7f + age * .72f);
         puff(p, cy, sy, w, w, 0xFFFFFF, al);
     }
-    if (d->q.weather >= W_RAIN) for (int i = 0; i < 90; i++) {
+    if (d->q.weather >= W_RAIN && !dark) for (int i = 0; i < 90; i++) {
         bool sn = snow; float sp = sn ? 2.2f : 16, x = hf(i * 3) * 24 - 12, z = 2.2f + hf(i * 3 + 1) * 22, y = fmodf(hf(i * 3 + 2) * 12 - t * sp * (.8f + hf(i) * .4f), 12); if (y < 0) y += 12; y -= 5;
         z = fmodf(z - d->wheel, 22); if (z < 0) z += 22; z += 2.2f; if (sn) x += sinf(t + i) * .5f;
         V3 c = {E.x + sy * z + cy * x, E.y + y, E.z + cy * z - sy * x}; float w = sn ? .045f : .012f, h = sn ? .045f : .35f; V3 a = {c.x - cy * w, c.y - h, c.z + sy * w}, b = {c.x + cy * w, c.y - h, c.z - sy * w}, e = b, g = a; e.y += 2 * h; g.y += 2 * h;

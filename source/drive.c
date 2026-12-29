@@ -27,6 +27,29 @@ float siding_off(int k, float s) {
 int drive_siding(const Drive *d) { return d->points[0] ? 0 : d->points[1] ? 1 : 2; }
 float consist_front(const Drive *d) { return d->s + d->coupled * WAGON_LEN; }
 
+bool drive_in_tunnel(const Drive *d, float s) {
+    for (int i = 0; i < d->nf; i++) if (d->feat[i].type == FT_TUNNEL && s > d->feat[i].s0 && s < d->feat[i].s1) return true;
+    return false;
+}
+// Two features per section. They depend only on the place, never on the quest,
+// so a tunnel is always where you last saw it, whichever way you are going.
+static void section_features(Drive *d, int line, int sec, float s, float len, int dir) {
+    uint32_t r = 7919u * (line * 8 + sec + 1); rnd(&r); rnd(&r);
+    static const uint8_t hills[3][2] = {{FT_TUNNEL, FT_BRIDGE}, {FT_BRIDGE, FT_TUNNEL}, {FT_TUNNEL, FT_CROSSING}};
+    static const uint8_t plains[4][2] = {{FT_CROSSING, FT_BRIDGE}, {FT_BRIDGE, FT_CROSSING}, {FT_CROSSING, FT_TUNNEL}, {FT_BRIDGE, FT_TUNNEL}};
+    const uint8_t *kind = LINES[line].grade > 0.01f ? hills[(sec + line) % 3] : plains[(sec + line * 2) % 4];
+    float half = len / 2 - 150; // clear of the stations and of each other
+    Feat f[2];
+    for (int i = 0; i < 2; i++) {
+        float room = half, size = kind[i] == FT_CROSSING ? 7 : 58 + 34 * rndf(&r); if (size > room) size = room;
+        float a = (i ? len / 2 + 20 : 130) + (room - size) * rndf(&r);
+        f[i] = (Feat){kind[i], rnd(&r) & 3, a, a + size};
+    }
+    for (int i = 0; i < 2 && d->nf < MAX_FEATS; i++) {
+        Feat g = f[dir > 0 ? i : 1 - i];
+        d->feat[d->nf++] = (Feat){g.type, g.style, s + (dir > 0 ? g.s0 : len - g.s1), s + (dir > 0 ? g.s1 : len - g.s0)};
+    }
+}
 static void setup_yard(Drive *d) {
     uint32_t r = d->q.seed;
     d->len = YARD0 + 260; d->s = YARD0 - 30; d->nw = 6; d->keep = 0; d->wagons = 0;
@@ -62,10 +85,18 @@ void drive_start(Drive *d, const Game *g, int qi, int e) {
             int lim = S->limit, safe = safe_limit(S->cond); if (lim > safe) lim = safe; if (lim < 1 && S->cond >= 30) lim = S->limit;
             d->sec[d->nsec] = sec; d->secStart[d->nsec++] = s;
             add(d, M_LIMIT, s + 45, LIMITS[lim], 0);
-            float extra = len * (0.35f + 0.15f * rndf(&r));
-            if (rnd(&r) & 1 && lim > 0) { add(d, M_LIMIT, s + extra, LIMITS[lim - 1], 0); add(d, M_LIMIT, s + extra + 130, LIMITS[lim], 0); }
-            else add(d, M_WHISTLE, s + extra, 0, 0);
-            if (S->signal || q->type == Q_EXPRESS) { add(d, M_SIGNAL, s + len - 190, 0, 0); d->mark[d->nm - 1].clear = (rnd(&r) % 3) == 0; }
+            float sig = s + len - 190; int first = d->nf;
+            section_features(d, q->line, sec, s, len, dir);
+            for (int i = first; i < d->nf; i++) {
+                const Feat *f = &d->feat[i];
+                if (f->type == FT_CROSSING) { // a whistle board gives warning, on open track
+                    float at = f->s0 - 60; for (int k = first; k < i; k++) if (at < d->feat[k].s1 + 6) at = d->feat[k].s1 + 6;
+                    add(d, M_WHISTLE, at, 0, 0);
+                } else if (f->type == FT_BRIDGE && f->style & 2 && lim > 0) { add(d, M_LIMIT, f->s0 - 25, LIMITS[lim - 1], 0); add(d, M_LIMIT, f->s1 + 15, LIMITS[lim], 0); }
+            }
+            // Signals stand clear of tunnels and bridges, and of their speed signs.
+            for (int i = d->nf - 1; i >= first; i--) if (sig > d->feat[i].s0 - 45 && sig < d->feat[i].s1 + 25) sig = d->feat[i].s0 - 45;
+            if (S->signal || q->type == Q_EXPRESS) { add(d, M_SIGNAL, sig, 0, 0); d->mark[d->nm - 1].clear = (rnd(&r) % 3) == 0; }
             s += len;
             bool stop = q->type != Q_EXPRESS || st + dir == q->to;
             if (q->type == Q_CARGO && st + dir != q->to) stop = false;
@@ -77,6 +108,7 @@ void drive_start(Drive *d, const Game *g, int qi, int e) {
         d->wagons = wg[q->type]; d->loadMass = d->wagons * (q->type == Q_CARGO ? 17 : 19);
         say(d, "Whistle, then away you go!", "");
     }
+    for (int i = 1; i < d->nm; i++) for (int k = i; k > 1 && d->mark[k].s < d->mark[k - 1].s; k--) { Mark t = d->mark[k]; d->mark[k] = d->mark[k - 1]; d->mark[k - 1] = t; }
     d->limit = 20;
     // Lay the track: gentle random curves and hills, level and straight at stations.
     d->ns = (int)(d->len / STEP) + 2; if (d->ns > MAX_SAMP) d->ns = MAX_SAMP;
@@ -162,7 +194,7 @@ static void step_marks(Drive *d, float olds, float dt) {
         case M_LIMIT: if (passed) { d->limit = m->value; m->done = 1; } break;
         case M_WHISTLE:
             if (!m->done && gap < 130 && gap > -8 && d->whistle) { m->done = 1; say(d, "Lovely whistle!", ""); }
-            if (!m->done && gap <= -8) { m->done = 1; fault(d, F_WHISTLE, 5, "You missed the whistle board"); }
+            if (!m->done && gap <= -8) { m->done = 1; fault(d, F_WHISTLE, 5, "Whistle before the crossing!"); }
             break;
         case M_SIGNAL:
             if (m->done) break;

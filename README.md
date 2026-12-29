@@ -30,6 +30,11 @@ helper who looks after the coal and water for you.
 | SELECT | Uncouple (shunting) |
 | START | Quest card and pause (or tap the objective line) |
 
+Every stretch of line has its own tunnels, bridges and level crossings, always in the same
+places. Whistle at the yellow W board before a crossing. Some bridges have a lower speed limit.
+The strip at the top of the touch screen shows what is coming: brown for a tunnel, blue for a
+bridge, a red cross for a crossing.
+
 On the island: L / R change tab, X changes speed, START saves and returns to the title.
 
 ## Build

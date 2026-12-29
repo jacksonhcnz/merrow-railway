@@ -9,6 +9,9 @@
 typedef struct { float x, y, z, h; } Samp;           // world position, heading
 typedef enum { M_LIMIT, M_SIGNAL, M_STATION, M_WHISTLE } MarkType;
 typedef struct { uint8_t type, done, clear, station; int value; float s, wait; } Mark;
+typedef enum { FT_TUNNEL, FT_BRIDGE, FT_CROSSING } FeatType;
+typedef struct { uint8_t type, style; float s0, s1; } Feat; // something the line passes through or over
+#define MAX_FEATS 8
 typedef struct { float s; int8_t siding; uint8_t color, want; } Wagon; // s = near end; siding -1 = coupled; want 0 none, else siding+1
 typedef enum { D_RUN, D_DONE } DState;
 typedef enum { F_SPEED, F_SIGNAL, F_STATION, F_ROUGH, F_LATE, F_BUMP, F_WHISTLE, F_WATER, N_FAULTS } Fault;
@@ -19,7 +22,7 @@ typedef struct {
     Quest q; int engine; float useful;
     Samp samp[MAX_SAMP]; int ns; float len, s, v, acc;
     float pressure, water, fire, shovel, wheel;
-    Mark mark[MAX_MARKS]; int nm; int next;
+    Mark mark[MAX_MARKS]; int nm; int next; Feat feat[MAX_FEATS]; int nf;
     int sec[4]; float secStart[5]; int nsec; int limit;
     float time, par, board; int boarding, ready; // mark index being served, or -1
     float loadMass; int wagons;
@@ -34,6 +37,7 @@ void  drive_shovel(Drive *d);
 void  drive_uncouple(Drive *d);
 bool  drive_toggle_points(Drive *d, int i);
 Samp  drive_at(const Drive *d, float s);
+bool  drive_in_tunnel(const Drive *d, float s);
 float siding_off(int siding, float s);
 int   drive_siding(const Drive *d);
 float consist_front(const Drive *d);

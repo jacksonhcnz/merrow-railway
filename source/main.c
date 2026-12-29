@@ -218,7 +218,7 @@ static void mark_label(char *o, size_t n) {
     switch (m->type) {
         case M_LIMIT: snprintf(o, n, "%d sign in %d m", m->value, m10); break;
         case M_SIGNAL: snprintf(o, n, "Signal %s, %d m", m->clear ? "clear" : "at danger", m10); break;
-        case M_WHISTLE: snprintf(o, n, "Whistle board in %d m", m10); break;
+        case M_WHISTLE: snprintf(o, n, "Crossing ahead: whistle in %d m", m10); break;
         default: snprintf(o, n, m->s < d.s - 3 ? "%s: %d m too far" : "%s in %d m", STATIONS[m->station].name, m10);
     }
 }
@@ -246,6 +246,12 @@ static float lever(int x, int y, int w, int h, float v, const char *name, u32 co
 }
 static void route_strip(void) {
     rrect(6, 4, 308, 56, 6, RGB(PAPER)); float s0 = d.s - 60, k = 292 / 900.0f; rect(12, 38, 296, 3, RGB(INK));
+    for (int i = 0; i < d.nf; i++) {
+        const Feat *f = &d.feat[i]; float a = 14 + (f->s0 - s0) * k, b = 14 + (f->s1 - s0) * k; if (b < 16 || a > 304) continue; if (a < 14) a = 14; if (b > 306) b = 306;
+        if (f->type == FT_TUNNEL) rrect(a, 33, b - a, 12, 4, RGB(0x6E6256));
+        else if (f->type == FT_BRIDGE) { rect(a, 41, b - a, 5, RGB(0x4BB0CE)); rect(a, 34, 2, 8, RGB(INK)); rect(b - 2, 34, 2, 8, RGB(INK)); rect(a, 34, b - a, 1.5f, RGB(INK)); }
+        else { float m = (a + b) / 2; line(m - 4, 35, m + 4, 44, 2.5f, RGB(RED)); line(m - 4, 44, m + 4, 35, 2.5f, RGB(RED)); }
+    }
     for (int i = 0; i < d.nm; i++) {
         const Mark *m = &d.mark[i]; float x = 14 + (m->s - s0) * k; if (x < 14 || x > 304) continue;
         if (m->type == M_LIMIT) roundel(x, 21, 10, m->value);
@@ -330,6 +336,7 @@ static void bottom_drive(float dt) {
     int puffs = d.puffs, coupled = d.coupled, board = d.boarding; float worst = 0; for (int i = 0; i < N_FAULTS; i++) if (i != F_SPEED) worst += d.fault[i];
     for (int i = 0; i < 2 * DEV_SPEED; i++) drive_step(&d, dt / 2);
     if (d.puffs != puffs && (d.regulator > .02f || d.slip > 0)) snd_play(S_CHUFF, .3f + .6f * d.regulator, .85f + fabsf(d.v) * .015f);
+    if (d.puffs != puffs && d.regulator > .02f && drive_in_tunnel(&d, d.s)) snd_play(S_CHUFF, .35f, .6f); // echo
     if (d.coupled != coupled || d.bumped) snd_play(S_CLANK, 1, d.bumped ? .7f : 1);
     if (d.boarding >= 0 && board < 0) snd_play(S_BELL, .8f, 1); if (d.boarding < 0 && board >= 0 && d.state == D_RUN) snd_play(S_BELL, .6f, 1.5f);
     float w2 = 0; for (int i = 0; i < N_FAULTS; i++) if (i != F_SPEED) w2 += d.fault[i]; if (w2 > worst + 1.5f) snd_play(S_BAD, .7f, 1);
@@ -360,7 +367,7 @@ static const char *const HELP[5][2] = {
     {"First Rate Engines", "Engines grow less useful as they work. Take a tired engine on a quest and score 70 or more: it becomes a First Rate Engine and works at a full 100%."},
     {"Running the lines", "Give each engine a line and a job that suits it. Shunters bring in more cargo. Signals let two trains share a section. Fast signs on worn track cause mishaps."},
     {"In the cab", "Open the regulator to go, use the brake to stop. Shovel coal for steam and add water before it runs low. Hold L or R to look out, or both to look back."},
-    {"Driving well", "Obey the round speed signs and stop at red signals. Whistle at the yellow W boards. Stop level with the chequered marker. Be gentle!"},
+    {"Driving well", "Obey the round speed signs and stop at red signals. Whistle at yellow W boards, before each crossing. Stop level with the chequered marker. Be gentle!"},
 };
 static void intro(void) {
     image(IMG_TITLE, 0, 0, 1, 1); rrect(24, 20, 352, 200, 8, RGBA(CREAM, 246)); text(TITLE, 200, 26, CENTER, RGB(INK), "%s", HELP[introPage % 5][0]); rect(44, 58, 312, 2, RGB(BRASS)); text_wrap(BODY, 44, 68, 312, 21, RGB(INK), HELP[introPage % 5][1]);

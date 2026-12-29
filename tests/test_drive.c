@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 static Game g; static Drive d;
 // A simple careful driver: keeps to limits, brakes for red signals and stops.
 static void autodrive(Drive *d) {
@@ -45,6 +46,23 @@ int main(void) { setvbuf(stdout, NULL, _IONBF, 0);
         if (d.state != D_DONE || d.score < 70 || (e == 0 && !back)) { printf("%-15s %-9s %-10s len %4.0f time %3.0f par %3.0f score %d |", LINES[l].name, qtype_name(t), ENGINES[e].name, d.len, d.time, d.par, d.score); for (int f = 0; f < N_FAULTS; f++) printf(" %.0f", d.fault[f]); printf(" p%.0f w%.2f s%.0f\n", d.pressure, d.water, d.s); }
         assert(d.state == D_DONE);
     }
+    // Tunnels, bridges and crossings: fixed to the place, clear of stations, signals and each other.
+    int kinds[3] = {0};
+    for (int l = 0; l < N_LINES; l++) for (int sec = 0; sec < LINES[l].stops - 1; sec++) {
+        Feat a[2]; float len = section_px(l, sec) * 14;
+        for (int back = 0; back < 2; back++) {
+            g.quest[0] = (Quest){.live = 1, .type = Q_EXPRESS, .line = l, .from = sec + back, .to = sec + 1 - back, .seed = 5 + back * 99}; drive_start(&d, &g, 0, 0);
+            assert(d.nf == 2 && d.feat[0].s1 + 20 < d.feat[1].s0 && d.feat[0].s0 > 60 + 125 && d.feat[1].s1 < 60 + len - 125);
+            for (int i = 0; i < 2; i++) {
+                if (!back) { a[i] = d.feat[i]; kinds[a[i].type]++; if (getenv("FEATS")) printf("line %d sec %d %s %.0f-%.0f style %d\n", l, sec, a[i].type == 0 ? "tunnel" : a[i].type == 1 ? "bridge" : "crossing", a[i].s0, a[i].s1, a[i].style); }
+                else assert(a[1 - i].type == d.feat[i].type && fabsf(a[1 - i].s0 - 60 - (len - (d.feat[i].s1 - 60))) < .1f);
+                int boards = 0; for (int m = 0; m < d.nm; m++) { const Mark *k = &d.mark[m]; if (k->type == M_SIGNAL) assert(k->s < d.feat[i].s0 - 10 || k->s > d.feat[i].s1 + 10); if (k->type == M_SIGNAL) for (int o = 0; o < d.nm; o++) assert(d.mark[o].type != M_LIMIT || fabsf(d.mark[o].s - k->s) > 8); if (k->type == M_WHISTLE && k->s < d.feat[i].s0 && k->s > d.feat[i].s0 - 70) boards++; }
+                assert(d.feat[i].type != FT_CROSSING || boards == 1);
+            }
+            for (int m = 1; m < d.nm; m++) assert(d.mark[m].s >= d.mark[m - 1].s);
+        }
+    }
+    printf("tunnels %d, bridges %d, crossings %d\n", kinds[0], kinds[1], kinds[2]); assert(kinds[0] && kinds[1] && kinds[2]);
     // Reckless driving must fail.
     g.quest[0] = (Quest){.live = 1, .type = Q_EXPRESS, .line = 0, .from = 0, .to = 3, .seed = 9}; drive_start(&d, &g, 0, 4);
     for (int i = 0; i < 60 * 600 && d.state != D_DONE; i++) { d.regulator = 1; d.brake = 0; if (d.fire < .7f) drive_shovel(&d); d.injector = d.water < .5f; drive_step(&d, 1 / 60.f); }
