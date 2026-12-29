@@ -422,21 +422,21 @@ static void objective(char *o, size_t n) {
     const char *to = STATIONS[d.mark[next].station].name;
     if (all > 1) snprintf(o, n, "Stop at %s  (%d of %d)", to, at, all); else snprintf(o, n, d.rescue ? "Take everyone home to %s" : d.q.type == Q_CARGO ? "Deliver to %s, no stops" : "Non-stop to %s", to);
 }
-static void quest_card(void) {
+static void quest_card(void) { // an index card, held up close
     static bool sure; if (briefing) sure = false;
-    char o[64]; objective(o, sizeof o); rect(0, 0, 320, 240, RGB(WOODC)); for (int i = 1; i < 6; i++) rect(0, i * 40, 320, 1, RGB(0x35241A)); lined(6, 14, 308, 222, 78, 18); bull_clip(160, 14, 1.2f); rrect(14, 21, 72, 20, 6, RGB(QCOL[d.q.type])); text(SMALL, 50, 24, CENTER, RGB(WHITE), "%s", qtype_name(d.q.type));
-    text(SMALL, 304, 24, RIGHT, RGB(MUTE), "%s", ENGINES[d.engine].name); text(TITLE, 14, 41, LEFT, RGB(INK), "%s", quest_title(&d.q));
-    text_wrap(BODY, 14, 75, 292, 18, RGB(INK), quest_story(&d.q)); rrect(12, 113, 296, 20, 4, RGB(0xF7E3A6)); tri2(19, 117, 19, 129, 27, 123, RGB(RED)); text(BODY, 34, 111, LEFT, RGB(INK), "%s", o);
-    int left = d.par - d.time; text(SMALL, 14, 134, LEFT, RGB(MUTE), left >= 0 ? "Time in hand %d:%02d" : "Running late by %d:%02d", abs(left) / 60, abs(left) % 60); const char *hp = quest_helps(&g, d.q.type); if (hp) text(SMALL, 306, 134, RIGHT, RGB(TEAL), "Helps unlock %s", hp);
-    int need = kit_for(d.q.weather); if (need && d.kit != need && !d.shunt) text(SMALL, 14, 152, LEFT, RGB(RED), "%s ahead, and nothing fitted for it!", weather_name(d.q.weather)); else text(SMALL, 14, 152, LEFT, RGB(MUTE), "Score 70 or more for a First Rate Engine.");
+    char o[64]; objective(o, sizeof o); rect(0, 0, 320, 240, RGB(WOODC)); for (int i = 1; i < 6; i++) rect(0, i * 40, 320, 1, RGB(0x35241A)); lined(15, 18, 290, 170, 77, 18); bull_clip(160, 18, 1.2f); rrect(23, 25, 72, 19, 6, RGB(QCOL[d.q.type])); text(SMALL, 59, 27, CENTER, RGB(WHITE), "%s", qtype_name(d.q.type));
+    text(SMALL, 297, 27, RIGHT, RGB(MUTE), "%s", ENGINES[d.engine].name); text(TITLE, 23, 46, LEFT, RGB(INK), "%s", quest_title(&d.q));
+    text_wrap(BODY, 23, 78, 274, 18, RGB(INK), quest_story(&d.q)); rrect(20, 116, 280, 20, 4, RGB(0xF7E3A6)); tri2(26, 120, 26, 132, 34, 126, RGB(RED)); text(BODY, 40, 114, LEFT, RGB(INK), "%s", o);
+    int left = d.par - d.time; text(SMALL, 23, 137, LEFT, RGB(MUTE), left >= 0 ? "Time in hand %d:%02d" : "Running late by %d:%02d", abs(left) / 60, abs(left) % 60); const char *hp = quest_helps(&g, d.q.type); if (hp) text(SMALL, 297, 137, RIGHT, RGB(TEAL), "Helps unlock %s", hp);
+    int need = kit_for(d.q.weather); if (need && d.kit != need && !d.shunt) text(SMALL, 23, 155, LEFT, RGB(RED), "%s ahead, and nothing fitted for it!", weather_name(d.q.weather)); else text(SMALL, 23, 155, LEFT, RGB(MUTE), "Score 70 or more for a First Rate Engine.");
     if (sure) { // Stopping costs nothing. The buttons swap sides, so a double tap keeps you driving.
-        rect(8, 134, 304, 44, RGB(0xFBF5E4)); text(BODY, 160, 139, CENTER, RGB(INK), "Stop this job for now?"); text(SMALL, 160, 159, CENTER, RGB(MUTE), "It will wait for you to have another go.");
-        if (button(14, 184, 108, 42, "Stop", RGB(RED), true)) { sure = paused = false; sc = SC_ISLAND; tab = T_QUESTS; }
-        if (button(130, 184, 176, 42, "Keep driving", RGB(TEAL), true) || kDown & KEY_A) sure = paused = false;
+        rect(16, 137, 288, 49, RGB(0xFBF5E4)); text(BODY, 160, 141, CENTER, RGB(INK), "Stop this job for now?"); text(SMALL, 160, 162, CENTER, RGB(MUTE), "It will wait for you to have another go.");
+        if (button(15, 196, 104, 36, "Stop", RGB(RED), true)) { sure = paused = false; sc = SC_ISLAND; tab = T_QUESTS; }
+        if (button(127, 196, 178, 36, "Keep driving", RGB(TEAL), true) || kDown & KEY_A) sure = paused = false;
         return;
     }
-    if (button(14, 184, briefing ? 292 : 176, 42, briefing ? "Start the job" : "Carry on", RGB(TEAL), true) || (kDown & KEY_A)) paused = briefing = false;
-    if (!briefing && button(198, 184, 108, 42, "Stop...", RGB(0x35545C), true)) sure = true;
+    if (button(15, 196, briefing ? 290 : 178, 36, briefing ? "Start the job" : "Carry on", RGB(TEAL), true) || (kDown & KEY_A)) paused = briefing = false;
+    if (!briefing && button(201, 196, 104, 36, "Stop...", RGB(0x35545C), true)) sure = true;
 }
 // The crane from behind: what you see here is what the hook does.
 static void crane_view(void) {
@@ -482,7 +482,11 @@ static void bottom_drive(float dt) {
     rect(0, 0, 320, 240, RGB(WOODC)); for (int i = 1; i < 6; i++) { rect(0, i * 40, 320, 1, RGB(0x35241A)); rect(0, i * 40 + 1, 320, 1, RGB(0x5E4432)); for (int j = 0; j < 3; j++) rect((i * 97 + j * 131) % 250, i * 40 - 11 - j * 9, 60, 1, RGBA(0x2A1B12, 90)); }
     // The job card. With the map open it is tucked underneath, with its bottom line showing.
     char ob[64]; objective(ob, sizeof ob); bool tapped;
-    if (folded) { lined(118, 14, 194, 46, 31, 14); text_wrap(SMALL, 126, 18, 180, 14, RGB(INK), ob); text(SMALL, 306, 45, RIGHT, RGB(MUTE), "%s", ENGINES[d.engine].name); bull_clip(215, 14, .6f); tapped = hit(114, 2, 202, 60); }
+    if (folded) {
+        const char *n = ENGINES[d.engine].name; float w = text_width(BODY, n) + 16, x = 160 - w / 2; rrect(x, 23, w, 24, 4, RGBA(0, 90)); rrect(x, 21, w, 24, 4, RGB(BRASS)); rrect(x + 1.5f, 22.5f, w - 3, 21, 3, RGB(d.paint[0])); // the engine's nameplate
+        u32 c = d.paint[0]; bool pale = ((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10 > 150; text(BODY, 160, 22, CENTER, pale ? RGB(INK) : RGB(CREAM), "%s", n);
+        lined(212, 11, 100, 51, 30, 14); text_wrap(SMALL, 218, 15, 90, 14, RGB(INK), ob); bull_clip(262, 11, .55f); tapped = hit(206, 0, 114, 66);
+    }
     else { lined(12, 60, 296, 55, 53, 14); tri2(19, 103, 19, 111, 25, 107, RGB(RED)); text(SMALL, 30, 100, LEFT, RGB(INK), "%s", ob); text(SMALL, 302, 100, RIGHT, RGB(MUTE), "Job"); tapped = spread && hit(8, 98, 304, 18); }
     map_paper(mapAmt); if (spread) { if (d.shunt) yard_strip(); else route_strip(); }
     if (tapped) { paused = true; snd_whistle(false); snd_play(S_CLICK, .5f, 1); return; }
