@@ -10,7 +10,7 @@
 #else
 #define DEV_SPEED 1
 #endif
-typedef enum { SC_TITLE, SC_INTRO, SC_ISLAND, SC_DRIVE, SC_RESULT, SC_REPORT, SC_OPTIONS, SC_CARE } Screen;
+typedef enum { SC_TITLE, SC_INTRO, SC_ISLAND, SC_DRIVE, SC_RESULT, SC_REPORT, SC_OPTIONS, SC_CARE, SC_TEST } Screen;
 typedef enum { T_LINES, T_ENGINES, T_TRACK, T_QUESTS, T_OFFICE } Tab;
 static Game g; static Drive d; static Screen sc = SC_TITLE; static Tab tab = T_QUESTS;
 static int selLine, selEng = -1, selQuest = -1, speed = 1, gain, frame_no, introPage, carry; static bool paused, briefing, saveFailed; static char fresh[96]; static float look, back, pan, T, saved, devIod;
@@ -39,6 +39,18 @@ static bool write_file(const char *path, const char *tmp, const void *d, size_t 
 }
 static void save(void) { char p[64], t[64]; slot_path(p, sizeof p, slot, "bin"); slot_path(t, sizeof t, slot, "new"); saveFailed = !write_file(p, t, &g, sizeof g); saved = 2.5f; }
 static void options_load(void) { Options o; FILE *f = fopen(SAVE_DIR "/options.bin", "rb"); if (!f) return; if (fread(&o, sizeof o, 1, f) == 1 && o.version == 1 && o.music <= 5 && o.sfx <= 5 && o.fireman <= 1) opt = o; fclose(f); }
+// Testing switches, from the options. They are never saved, so they go off when the game is closed.
+enum { TS_SMOKE, TS_WEATHER, TS_STEAM, TS_STOCK, TS_FPS, N_TESTS };
+static int test[N_TESTS]; static Screen testBack; static float ownRough; static int ownWeather, ownKit;
+static bool testing(void) { for (int i = 0; i < N_TESTS; i++) if (test[i]) return true; return false; }
+static void test_apply(void) { // looks can change in the middle of a job
+    d.rough = test[TS_SMOKE] ? test[TS_SMOKE] - 1 : ownRough; int w = test[TS_WEATHER]; d.q.weather = w ? w - 1 : ownWeather; d.kit = w ? kit_for(w - 1) : ownKit;
+}
+static void start_job(int e) {
+    int was = g.quest[e].weather, w = test[TS_WEATHER]; ownWeather = was; if (w) g.quest[e].weather = w - 1; // so that snow brings its drifts
+    drive_start(&d, &g, e, e); g.quest[e].weather = was; ownRough = d.rough; ownKit = d.kit; test_apply();
+}
+static void test_step(float dt) { if (test[TS_STEAM] && d.pressure < P_MAX) d.pressure += dt * 9; if (test[TS_STOCK]) { d.coal = d.coalMax; d.tank = d.tankMax; } }
 static void go_title(void) { load_all(); menuSel = slot; asking = -1; sc = SC_TITLE; }
 static void enter_railway(void) { sc = g.reportReady ? SC_REPORT : g.seenIntro ? SC_ISLAND : SC_INTRO; tab = T_QUESTS; selLine = 0; selEng = selQuest = -1; speed = 1; introPage = 0; }
 static void new_railway(int i) { slot = i; game_new(&g, (u32)(clock_seconds() * 1e6) ^ 0x5bd1e995u * (i + 1)); enter_railway(); }
@@ -215,7 +227,7 @@ static void tab_quests(void) {
         int need = kit_for(q->weather); text(SMALL, 10, 143, LEFT, RGB(INK), "On the front");
         for (int i = 0; i < N_KITS; i++) { int x = 84 + i * 57; bool on = ok && g.eng[e].kit == i; if (i == need && need) rrect(x - 2, 136, 57, 27, 6, RGB(RED)); if (button(x, 138, 53, 22, KIT_SHORT[i], on ? RGB(TEAL) : RGB(0xC9B98F), ok)) { engine_fit(&g, e, i); snd_play(S_CLANK, .5f, 1.2f); } }
     }
-    if (button(10, 168, 210, 32, "Climb into the cab", RGB(RED), ok)) { drive_start(&d, &g, e, e); look = pan = back = 0; paused = briefing = true; sc = SC_DRIVE; snd_music(false); }
+    if (button(10, 168, 210, 32, "Climb into the cab", RGB(RED), ok)) { start_job(e); look = pan = back = 0; paused = briefing = true; sc = SC_DRIVE; snd_music(false); }
     if (button(228, 168, 82, 32, "Back", RGB(INK), true)) selQuest = -1;
 }
 static void tab_office(void) {
@@ -440,6 +452,7 @@ static void quest_card(bool peek) { // an index card, held up close. peek: only 
     text_wrap(BODY, 23, 78, 274, 18, RGB(INK), quest_story(&d.q)); rrect(20, 116, 280, 20, 4, RGB(0xF7E3A6)); tri2(26, 120, 26, 132, 34, 126, RGB(RED)); text(BODY, 40, 114, LEFT, RGB(INK), "%s", o);
     int left = d.par - d.time; text(SMALL, 23, 137, LEFT, RGB(MUTE), left >= 0 ? "Time in hand %d:%02d" : "Running late by %d:%02d", abs(left) / 60, abs(left) % 60); const char *hp = quest_helps(&g, d.q.type); if (hp) text(SMALL, 297, 137, RIGHT, RGB(TEAL), "Helps unlock %s", hp);
     int need = kit_for(d.q.weather); if (need && d.kit != need && !d.shunt) text(SMALL, 23, 155, LEFT, RGB(RED), "%s ahead, and nothing fitted for it!", weather_name(d.q.weather)); else text(SMALL, 23, 155, LEFT, RGB(MUTE), "Score 70 or more for a First Rate Engine.");
+    if (!peek && !briefing && kDown & KEY_SELECT) { testBack = SC_DRIVE; sc = SC_TEST; return; }
     if (peek) { text(SMALL, 160, 206, CENTER, RGB(PAPER), "Let go to put it back. START to pause or stop."); return; }
     if (sure) { // Stopping costs nothing. The buttons swap sides, so a double tap keeps you driving.
         rect(16, 137, 288, 49, RGB(0xFBF5E4)); text(BODY, 160, 141, CENTER, RGB(INK), "Stop this job for now?"); text(SMALL, 160, 162, CENTER, RGB(MUTE), "It will wait for you to have another go.");
@@ -538,6 +551,7 @@ static void bottom_drive(float dt) {
     float pw = stick_x * .7f; pan += (pw - pan) * fminf(1, dt * 7);
     Rescue stage = d.stage; int puffs = d.puffs, coupled = d.coupled, board = d.boarding; float worst = 0; for (int i = 0; i < N_FAULTS; i++) if (i != F_SPEED) worst += d.fault[i];
     for (int i = 0; i < 2 * DEV_SPEED; i++) drive_step(&d, dt / 2);
+    test_step(dt);
     if (d.puffs != puffs && (d.regulator > .02f || d.slip > 0)) snd_play(S_CHUFF, .3f + .6f * d.regulator, .85f + fabsf(d.v) * .015f);
     if (d.puffs != puffs && d.regulator > .02f && drive_in_tunnel(&d, d.s)) snd_play(S_CHUFF, .35f, .6f); // echo
     static float puffed; if (d.spray > 0 && T - puffed > .3f) { puffed = T; snd_play(S_COAL, .5f, .7f); }
@@ -705,9 +719,18 @@ static void options(void) {
     text(BODY, 14, 122, LEFT, RGB(INK), "Coal and water"); static const char *const n[2] = {"I'll do it", "Helper does it"};
     for (int i = 0; i < 2; i++) if (button(i ? 214 : 122, 118, i ? 94 : 86, 28, n[i], opt.fireman == i ? RGB(TEAL) : RGB(0xC9B98F), true)) opt.fireman = i;
     text(SMALL, 14, 152, LEFT, RGB(MUTE), "The helper looks after the fire, water, steam and tender.");
-    if (button(60, 184, 200, 40, "Done", RGB(RED), true) || kDown & KEY_B) { if (memcmp(&was, &opt, sizeof opt)) write_file(SAVE_DIR "/options.bin", SAVE_DIR "/options.new", &opt, sizeof opt); open = false; sc = optBack; }
+    if (button(10, 184, 100, 40, "Testing", RGB(INK), true)) { testBack = SC_OPTIONS; sc = SC_TEST; return; }
+    if (button(120, 184, 190, 40, "Done", RGB(RED), true) || kDown & KEY_B) { if (memcmp(&was, &opt, sizeof opt)) write_file(SAVE_DIR "/options.bin", SAVE_DIR "/options.new", &opt, sizeof opt); open = false; sc = optBack; }
 }
 static int showWeather = W_CLEAR, showEngine = 4; // the train behind the title
+static void tests(void) {
+    panel(); header("Testing", "Off when you close the game"); static const char *const NAME[N_TESTS] = {"Chimney smoke", "Weather", "Steam", "Coal and water", "Show frame speed"}; static const int n[N_TESTS] = {3, N_WEATHERS + 1, 2, 2, 2};
+    static const char *const V[N_TESTS][3] = {{"As kept", "Always clean", "Always dark"}, {"As planned"}, {"Normal", "Builds fast"}, {"Normal", "Never runs out"}, {"Off", "On"}};
+    for (int i = 0; i < N_TESTS; i++) { int y = 33 + i * 30, v = test[i]; text(BODY, 14, y + 3, LEFT, RGB(INK), "%s", NAME[i]); if (button(168, y, 142, 27, i == TS_WEATHER && v ? weather_name(v - 1) : V[i][v], v ? RGB(TEAL) : RGB(0x8C7F63), true)) { test[i] = (v + 1) % n[i]; if (testBack == SC_DRIVE) test_apply(); } }
+    text(SMALL, 160, 184, CENTER, RGB(MUTE), testBack == SC_DRIVE ? "Changes show above straight away." : "During a job: press START, then SELECT.");
+    if (button(10, 201, 130, 34, "All off", RGB(INK), testing())) { memset(test, 0, sizeof test); if (testBack == SC_DRIVE) test_apply(); }
+    if (button(150, 201, 160, 34, "Done", RGB(RED), true) || kDown & KEY_B) sc = testBack;
+}
 static void start_up(void) {
     storage_ready(); options_load(); snd_init(); load_all();
 #ifdef DEVTOOLS // jump straight to a scene described on the SD card
@@ -715,7 +738,7 @@ static void start_up(void) {
       if (m == -2) { showWeather = a; showEngine = b; }
       if (m >= 0) { game_new(&g, 5); g.seenIntro = 1; sc = SC_ISLAND; for (int i = 0; i < N_LINES; i++) g.line[i].owned = 1; for (int i = 0; i < N_ENGINES; i++) { g.eng[i].owned = i < (devAll ? 8 : 6); if (i > 1 && i < 6) engine_assign(&g, i, i, i % 3); } g.line[0].sec[1].signal = 1; }
       if (m >= 10) { g.eng[0].firstRate = 1; g.eng[0].useful = 97; g.eng[3].useful = 31; game_tick(&g, 700); tab = m % 5; if (m >= 15) { g.day = 5; g.minute = DAY_END - 5; g.line[0].sec[2].blocked = 1; g.line[0].sec[1].cond = 41; } selLine = a; selEng = b; selQuest = c; }
-      else if (m >= 0) { for (int i = 0; i < 4; i++) g.line[a].sec[i].signal = 1; g.quest[e] = (Quest){.live = 1, .type = m, .line = a, .from = b, .to = c, .weather = w, .seed = 77, .story = devStory, .days = 3}; selQuest = e; if (devKit) g.eng[e].kit = kit_for(w); if (devCare) { g.care[e].clean = g.care[e].oil = devCare; g.eng[e].cond = 100; } drive_start(&d, &g, e, e); if (at > 0) d.s = at; if (d.rescue && devStage >= 0) { d.stage = devStage; d.s = devStage == R_LIFT ? d.site - 15 : at; if (devStage == R_HOME) for (int i = 0; i < 2; i++) d.stray[i] = (Stray){.kind = d.stray[i].kind, .on = 1}; for (int i = 0; i < d.nm; i++) if (d.mark[i].type >= M_CRANE) d.mark[i].done = 1; } if (d.shunt) d.points[0] = b; d.v = v; d.time = .01f; d.brake = v > 0 ? 0 : 1; d.regulator = v > 0 ? .5f : 0; for (int i = 0; i < d.nm; i++) if (d.mark[i].s < d.s - 1) d.mark[i].done = 1; sc = SC_DRIVE; } }
+      else if (m >= 0) { for (int i = 0; i < 4; i++) g.line[a].sec[i].signal = 1; g.quest[e] = (Quest){.live = 1, .type = m, .line = a, .from = b, .to = c, .weather = w, .seed = 77, .story = devStory, .days = 3}; selQuest = e; if (devKit) g.eng[e].kit = kit_for(w); if (devCare) { g.care[e].clean = g.care[e].oil = devCare; g.eng[e].cond = 100; } start_job(e); if (at > 0) d.s = at; if (d.rescue && devStage >= 0) { d.stage = devStage; d.s = devStage == R_LIFT ? d.site - 15 : at; if (devStage == R_HOME) for (int i = 0; i < 2; i++) d.stray[i] = (Stray){.kind = d.stray[i].kind, .on = 1}; for (int i = 0; i < d.nm; i++) if (d.mark[i].type >= M_CRANE) d.mark[i].done = 1; } if (d.shunt) d.points[0] = b; d.v = v; d.time = .01f; d.brake = v > 0 ? 0 : 1; d.regulator = v > 0 ? .5f : 0; for (int i = 0; i < d.nm; i++) if (d.mark[i].s < d.s - 1) d.mark[i].done = 1; sc = SC_DRIVE; } }
 #endif
 }
 static double last; static float outx, turnA = 1.95f; static int outSel = -1;
@@ -734,7 +757,7 @@ static void show_step(float dt) {
 static int show_scene(Vert *o, int max, Camera *c) { return scene_title(o, max, &show, 12.5f + 2.5f * sinf(T * .13f), SHOW_SIDE + .8f * sinf(T * .17f), 2.5f + .7f * sinf(T * .11f), T, c); }
 static bool frame(void) { // false when it is time to leave
         input_poll(); double now = clock_seconds(); float dt = now - last; last = now; if (dt > .05f) dt = .05f; if (dt < 0) dt = 0; T += dt; frame_no++; if (saved > 0) saved -= dt;
-        Screen was = sc; float iod = depth_slider() * .06f + devIod; snd_music(sc != SC_DRIVE);
+        Screen was = sc; float iod = depth_slider() * .06f + devIod; snd_music(sc != SC_DRIVE && !(sc == SC_TEST && testBack == SC_DRIVE)); static int fps, count; static double since; count++; if (now - since >= 1) { fps = (int)(count / (now - since) + .5); count = 0; since = now; }
         if (sc == SC_ISLAND && !g.reportReady) { static const float rate[3] = {0, 9, 27}; game_tick(&g, dt * rate[speed]); }
         frame_begin();
         // The bottom screen goes first: in the cab it also moves the train.
@@ -742,6 +765,7 @@ static bool frame(void) { // false when it is time to leave
         switch (was) {
         case SC_TITLE: menu(); break;
         case SC_OPTIONS: options(); break;
+        case SC_TEST: tests(); break;
         case SC_INTRO:
             panel(); text(BODY, 160, 60, CENTER, RGB(MUTE), "%d of 5", introPage + 1); if (button(60, 100, 200, 48, introPage < 4 ? "Next" : "To work!", RGB(RED), true) || kDown & KEY_A) { if (++introPage > 4) { introPage = 0; g.seenIntro = 1; sc = SC_ISLAND; save(); } }
             if (g.seenIntro && sc == SC_INTRO && button(110, 166, 100, 30, "Close", RGB(INK), true)) { introPage = 0; sc = SC_ISLAND; } break;
@@ -760,19 +784,21 @@ static bool frame(void) { // false when it is time to leave
         int wantOut = (sc == SC_ISLAND && tab == T_ENGINES) || sc == SC_CARE ? selEng : -1;
         if (wantOut != outSel) { outx -= dt * 1.6f; if (outx <= 0) { outx = 0; outSel = wantOut; turnA = 1.95f; } } else if (outSel >= 0 && outx < 1) outx = fminf(1, outx + dt * .8f); else turnA += dt * .22f;
         // Top screen, once per eye. Only the 3D views have depth.
-        bool titled = was == SC_TITLE || was == SC_OPTIONS || was == SC_INTRO; if (titled) show_step(dt);
+        bool titled = was == SC_TITLE || was == SC_OPTIONS || was == SC_INTRO || (was == SC_TEST && testBack != SC_DRIVE), cabbed = was == SC_DRIVE || (was == SC_TEST && testBack == SC_DRIVE); if (titled) show_step(dt);
         for (int eye = 0; eye < (iod > 0 ? 2 : 1); eye++) {
-            Target t = eye ? ON_TOP_RIGHT_EYE : ON_TOP; target(t, was == SC_DRIVE ? RGB(scene_sky(d.q.weather)) : RGB(INK));
+            Target t = eye ? ON_TOP_RIGHT_EYE : ON_TOP; target(t, cabbed ? RGB(scene_sky(d.q.weather)) : RGB(INK));
             if (titled) { draw_scene(t, show_scene, RGB(scene_sky(showWeather)), iod * (eye ? 1 : -1), !eye); if (showFade > 0) rect(0, 0, 400, 240, RGBA(INK, (int)(255 * showFade))); }
             switch (was) {
             case SC_TITLE: case SC_OPTIONS: text(TITLE, 201, 13, CENTER, RGBA(INK, 160), "Merrow Island Railway"); text(TITLE, 200, 11, CENTER, RGB(CREAM), "Merrow Island Railway"); break;
             case SC_INTRO: intro(); break;
             case SC_ISLAND: if (tab != T_ENGINES) { top_island(); top_bars(); break; } __attribute__((fallthrough));
             case SC_CARE: draw_scene(t, round_scene, RGB(0x8FC1DC), iod * (eye ? 1 : -1), !eye); top_bars(); if (outSel >= 0 && !(g.newsAge < 60 * 6 && was == SC_ISLAND)) { const char *n = ENGINES[outSel].name; float w = text_width(TITLE, n); rrect(190 - w / 2, 204, w + 20, 30, 8, RGBA(INK, 210)); text(TITLE, 200, 206, CENTER, RGB(g.eng[outSel].owned ? CREAM : 0xA9C0C0), "%s", n); } break;
+            case SC_TEST: if (!cabbed) break; __attribute__((fallthrough));
             case SC_DRIVE: draw_scene(t, cab_scene, RGB(scene_sky(d.q.weather)), iod * (eye ? 1 : -1), !eye); top_drive(); break;
             case SC_RESULT: top_result(); break;
             case SC_REPORT: top_report(); break;
             }
+            if (testing()) { rrect(4, 222, test[TS_FPS] ? 86 : 38, 15, 6, RGBA(INK, 200)); text(SMALL, 10, 222, LEFT, RGB(BRASS), test[TS_FPS] ? "Test  %d fps" : "Test", fps); }
         }
         frame_end();
         // START on the menu leaves the game. The browser version has nowhere to go.

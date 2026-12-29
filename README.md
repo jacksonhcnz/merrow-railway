@@ -37,11 +37,15 @@ the time in hand. It turns amber for the last minute, and red if you are late.
 | Circle Pad | Turn your head |
 | SELECT | Hold to see the map; uncouple (shunting) |
 | START | Pause, or stop the job |
+| START, then SELECT | The Testing page, during a job |
 
 ## Coal and water
 The tender carries coal for the fire and water for the boiler. Shovel coal across (Y) to make steam, and hold
 Water (X) to top up the boiler. Cold water cools the boiler a little, so add it a bit at a time. Each job starts with the
 tender about half full. While standing at any station, or on the way in to the yard, tap **Fill** on the tender to load up.
+**Testing page** (Options, then Testing): hold the chimney smoke clean or dark, choose the weather, make steam build fast, never run out of coal or water,
+and show the frame speed. Nothing here is saved, and "Test" shows on the top screen while anything is on.
+
 Chimney smoke shows how well the engine is kept. Clean, oiled and fit, it burns almost white; neglected, it smokes thick and dark.
 A hot fire while standing or coasting builds more steam than you need. When the gauge reaches the red, hold the Steam button
 to let some off by the front wheels. Leave it and the safety valve lifts by itself, which wastes water and costs a few points.
