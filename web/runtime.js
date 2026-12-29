@@ -23,11 +23,11 @@ const MR = (() => {
   top3.addEventListener('webglcontextlost', e => e.preventDefault()); top3.addEventListener('webglcontextrestored', setupGL);
 
   // --- input: buttons, keyboard and the touch screen
-  const B = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512, X: 1024, Y: 2048 };
-  const KEYS = { KeyA: 'A', KeyB: 'B', KeyX: 'X', KeyY: 'Y', KeyL: 'L', KeyR: 'R', KeyQ: 'L', KeyE: 'R', Space: 'A', Enter: 'START', Backspace: 'SELECT', ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT' };
+  const B = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512, X: 1024, Y: 2048, BACK: 768 };
+  const KEYS = { KeyA: 'A', KeyB: 'B', KeyX: 'X', KeyY: 'Y', KeyL: 'L', KeyR: 'R', KeyQ: 'L', KeyE: 'R', KeyW: 'BACK', Space: 'A', Enter: 'START', Backspace: 'SELECT', ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT' };
   const held = new Map(), seen = new Set(), tch = { on: false, x: 0, y: 0, fresh: false, id: null, off: false }; let snap = 0, st = [0, 0, 0], stick = { k: 0 };
   const press = (id, n) => { held.set(id, n); seen.add(n); wake(); mark(); }, release = id => { held.delete(id); mark(); };
-  const mark = () => document.querySelectorAll('[data-b]').forEach(e => e.classList.toggle('on', [...held.values()].includes(e.dataset.b)));
+  const mark = () => document.querySelectorAll('[data-b]').forEach(e => e.classList.toggle('on', [...held.values()].some(n => n === e.dataset.b || n === 'BACK' && 'LR'.includes(e.dataset.b))));
   function bind() {
     document.querySelectorAll('[data-b]').forEach(e => {
       e.addEventListener('pointerdown', v => { v.preventDefault(); e.setPointerCapture(v.pointerId); press('p' + v.pointerId, e.dataset.b); });

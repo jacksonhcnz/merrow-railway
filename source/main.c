@@ -12,7 +12,7 @@
 typedef enum { SC_TITLE, SC_INTRO, SC_ISLAND, SC_DRIVE, SC_RESULT, SC_REPORT, SC_OVER, SC_OPTIONS } Screen;
 typedef enum { T_LINES, T_ENGINES, T_TRACK, T_QUESTS, T_OFFICE } Tab;
 static Game g; static Drive d; static Screen sc = SC_TITLE; static Tab tab = T_QUESTS;
-static int selLine, selEng = -1, selQuest = -1, qEng, speed = 1, gain, frame_no, introPage, carry; static bool paused, saveFailed; static float look, pan, T, saved, devIod;
+static int selLine, selEng = -1, selQuest = -1, qEng, speed = 1, gain, frame_no, introPage, carry; static bool paused, briefing, saveFailed; static float look, back, pan, T, saved, devIod;
 static const char *const JOBS[N_JOBS] = {"Passengers", "Cargo", "Shunting"};
 #define N_SLOTS 3
 typedef enum { EMPTY, GOOD, DAMAGED } SlotState;
@@ -180,7 +180,7 @@ static void tab_quests(void) {
     if (ok) { loco(68, 118, qEng, 1.4f, false); text(BODY, 94, 93, LEFT, RGB(INK), "%s", ENGINES[qEng].name); stars(200, 103, job_stars(qEng, quest_job(q->type))); bar(94, 119, 100, 8, g.eng[qEng].useful / 100, health(g.eng[qEng].useful)); text(SMALL, 202, 115, LEFT, RGB(MUTE), "%d%% useful", (int)g.eng[qEng].useful); }
     else text(BODY, 160, 103, CENTER, RGB(RED), "No engine is ready");
     text(SMALL, 160, 140, CENTER, RGB(MUTE), "Score 70 or more to become a First Rate Engine");
-    if (button(10, 162, 210, 36, "Climb into the cab", RGB(RED), ok)) { drive_start(&d, &g, selQuest, qEng); look = pan = 0; paused = false; sc = SC_DRIVE; snd_music(false); }
+    if (button(10, 162, 210, 36, "Climb into the cab", RGB(RED), ok)) { drive_start(&d, &g, selQuest, qEng); look = pan = back = 0; paused = briefing = true; sc = SC_DRIVE; snd_music(false); }
     if (button(228, 162, 82, 36, "Back", RGB(INK), true)) selQuest = -1;
 }
 static void tab_office(void) {
@@ -225,7 +225,7 @@ static void mark_label(char *o, size_t n) {
 static void top_drive(void) {
     float al = fabsf(look), cx = -look * 420; char a[56];
     if (al < .98f) { image(IMG_CAB, cx, 0, 1, 1); }
-    if (al > .02f) { float o = (1 - al) * 110; if (look > 0) image(IMG_SIDE, -o, 0, 1, 1); else image(IMG_SIDE, 304 + o, 0, -1, 1); }
+    if (al > .02f) { float o = (1 - al) * 110; if ((look > 0) != (back > .5f)) image(IMG_SIDE, -o, 0, 1, 1); else image(IMG_SIDE, 304 + o, 0, -1, 1); }
     char v1[12], v2[12], v3[12]; snprintf(v1, 12, "%d", (int)(fabsf(d.v) * MPH + .5f)); snprintf(v2, 12, "%d", (int)d.pressure); snprintf(v3, 12, "%d%%", (int)(d.water * 100));
     if (al < .98f) {
         gauge(cx + 200, 207, 29, fabsf(d.v) * MPH / 80, d.limit / 80.0f, "mph", v1); gauge(cx + 118, 209, 26, d.pressure / 225, .95f, "steam", v2); gauge(cx + 282, 209, 26, d.water, 2, "water", v3);
@@ -233,7 +233,7 @@ static void top_drive(void) {
         text(SMALL, cx + 42, 186, CENTER, RGB(PAPER), "Time"); int left = (int)(d.par - d.time); text(BODY, cx + 42, 199, CENTER, left < 0 ? RGB(0xFF9080) : RGB(CREAM), "%s%d:%02d", left < 0 ? "-" : "", abs(left) / 60, abs(left) % 60); text(SMALL, cx + 42, 219, CENTER, RGB(MUTE), left < 0 ? "late" : "in hand");
         text(SMALL, cx + 358, 186, CENTER, RGB(PAPER), "Fire"); rrect(cx + 334, 204, 48, 10, 5, RGB(DARK)); if (d.fire > .05f) rrect(cx + 334, 204, fmaxf(10, 48 * d.fire), 10, 5, d.fire > .35f ? RGB(0xF08A2B) : RGB(RED)); text(SMALL, cx + 358, 217, CENTER, d.fire < .35f && (frame_no / 20) % 2 ? RGB(0xFF9080) : RGB(MUTE), d.fire < .35f ? "needs coal" : "burning well");
     }
-    if (al > .02f) { float x = look > 0 ? 366 : 34, y = 206 + (1 - al) * 80; gauge(x, y, 25, fabsf(d.v) * MPH / 80, d.limit / 80.0f, "mph", v1); }
+    if (al > .02f) { float x = (look > 0) != (back > .5f) ? 366 : 34, y = 206 + (1 - al) * 80; gauge(x, y, 25, fabsf(d.v) * MPH / 80, d.limit / 80.0f, "mph", v1); }
     mark_label(a, sizeof a);
     if (a[0]) { float w = text_width(BODY, a), x = 200; rrect(x - w / 2 - 10, 20, w + 20, 20, 8, RGBA(INK, 200)); bool red = !d.shunt && d.next >= 0 && d.mark[d.next].type == M_SIGNAL && !d.mark[d.next].clear && d.boarding < 0; text(BODY, x, 20, CENTER, red ? RGB(0xFF9080) : RGB(CREAM), "%s", a); }
     if (d.msgT > 0) { float w = text_width(BODY, d.msg); rrect(200 - w / 2 - 10, 138, w + 20, 21, 8, RGBA(CREAM, 240)); text(BODY, 200, 138, CENTER, RGB(INK), "%s", d.msg); }
@@ -269,15 +269,36 @@ static void yard_strip(void) {
     for (int i = 0; i < 2; i++) { int x = i ? 60 : 8; char b[20]; snprintf(b, sizeof b, "%s %s", i ? "B" : "A", d.points[i] ? "turn" : "ahead"); if (button(x, 46, 48, 34, b, d.points[i] ? RGB(BRASS) : RGB(INK), true) && drive_toggle_points(&d, i)) snd_play(S_CLANK, .6f, 1.3f); }
     text(SMALL, PX(YARD0) - 3, 5, CENTER, RGB(INK), "A"); text(SMALL, PX(YARD0 + P2_AT), 5, CENTER, RGB(INK), "B"); for (int i = 0; i < 3; i++) text(SMALL, 308, ry[i] - 7, CENTER, RGB(INK), "%d", i + 1);
 }
-static void bottom_drive(float dt) {
-    rect(0, 0, 320, 240, RGB(DARK)); int y = d.shunt ? 100 : 63, h = 236 - y; if (d.shunt) yard_strip(); else route_strip();
-    if (kDown & KEY_START) paused = !paused;
-    if (paused) {
-        rrect(30, 70, 260, 120, 8, RGB(CREAM)); text(TITLE, 160, 76, CENTER, RGB(INK), "Paused"); text(SMALL, 160, 106, CENTER, RGB(MUTE), "Giving up uses the quest and costs standing");
-        if (button(46, 136, 108, 34, "Carry on", RGB(TEAL), true)) paused = false;
-        if (button(166, 136, 108, 34, "Give up", RGB(RED), true)) { d.state = D_DONE; d.score = 0; paused = false; }
-        snd_whistle(false); return;
+// What the player should be doing right now, in one line.
+static void objective(char *o, size_t n) {
+    if (d.shunt) {
+        int all = 0, done = 0; for (int i = 0; i < d.nw; i++) if (d.wag[i].want) { all++; done += d.wag[i].siding == d.wag[i].want - 1; }
+        if (done == all) snprintf(o, n, "All sorted! Back up past points A"); else snprintf(o, n, "Numbered wagons in place: %d of %d", done, all);
+        return;
     }
+    int all = 0, at = 0, next = -1; for (int i = 1; i < d.nm; i++) if (d.mark[i].type == M_STATION && d.mark[i].value) { all++; if (!d.mark[i].done && next < 0) { next = i; at = all; } }
+    if (next < 0) { snprintf(o, n, "Quest complete"); return; }
+    const char *to = STATIONS[d.mark[next].station].name;
+    if (all > 1) snprintf(o, n, "Stop at %s  (%d of %d)", to, at, all); else snprintf(o, n, d.q.type == Q_CARGO ? "Deliver to %s, no stops" : "Non-stop to %s", to);
+}
+static void quest_card(void) {
+    char o[64]; objective(o, sizeof o); rect(0, 0, 320, 240, RGB(DARK)); rrect(6, 6, 308, 228, 8, RGB(CREAM)); rrect(14, 13, 72, 20, 6, RGB(QCOL[d.q.type])); text(SMALL, 50, 16, CENTER, RGB(WHITE), "%s", qtype_name(d.q.type));
+    text(SMALL, 304, 16, RIGHT, RGB(MUTE), "%s, %s", ENGINES[d.engine].name, LINES[d.q.line].name); text(TITLE, 14, 36, LEFT, RGB(INK), "%s", quest_title(&d.q)); rect(14, 63, 292, 1.5f, RGB(BRASS));
+    text_wrap(BODY, 14, 68, 292, 18, RGB(INK), quest_story(&d.q)); rrect(14, 108, 292, 24, 5, RGB(PAPER)); tri2(21, 114, 21, 126, 29, 120, RGB(RED)); text(BODY, 36, 110, LEFT, RGB(INK), "%s", o);
+    int left = d.par - d.time; text(SMALL, 14, 138, LEFT, RGB(MUTE), left >= 0 ? "Time in hand %d:%02d" : "Running late by %d:%02d", abs(left) / 60, abs(left) % 60); text(SMALL, 306, 138, RIGHT, RGB(MUTE), "Reward up to \xC2\xA3%d", d.q.reward);
+    text(SMALL, 14, 153, LEFT, RGB(MUTE), "Score 70 or more for a First Rate Engine.");
+    if (button(14, 176, briefing ? 292 : 176, 42, briefing ? "Start the quest" : "Carry on", RGB(TEAL), true) || (kDown & KEY_A)) paused = briefing = false;
+    if (!briefing && button(198, 176, 108, 42, "Give up", RGB(RED), true)) { d.state = D_DONE; d.score = 0; paused = false; }
+}
+static void bottom_drive(float dt) {
+    rect(0, 0, 320, 240, RGB(DARK)); int y = d.shunt ? 117 : 81, h = 237 - y; 
+    if (kDown & KEY_START) { paused = !paused; briefing = false; }
+    if (paused) { quest_card(); snd_whistle(false); return; }
+    if (d.shunt) yard_strip(); else route_strip();
+    char ob[64]; objective(ob, sizeof ob); int oy = y - 19; bool qp = pressing(6, oy, 222, 17), bk2 = pressing(232, oy, 82, 17);
+    rrect(6, oy, 222, 17, 5, qp ? RGB(PAPER) : RGB(CREAM)); tri2(12, oy + 4, 12, oy + 13, 18, oy + 8.5f, RGB(RED)); text(SMALL, 23, oy + 1, LEFT, RGB(INK), "%s", ob); circle(219, oy + 8.5f, 6, RGB(INK)); text(SMALL, 219, oy + 1, CENTER, RGB(CREAM), "?");
+    rrect(232, oy, 82, 17, 5, bk2 ? RGB(BRASS) : RGB(0x35545C)); text(SMALL, 273, oy + 1, CENTER, bk2 ? RGB(INK) : RGB(WHITE), "Look back");
+    if (hit(6, oy, 222, 17)) { paused = true; return; }
     d.regulator = lever(6, y, 58, h, d.regulator, "Regulator", RGB(RED));
     static float bk; if (d.time < .02f) bk = d.brake;
     bk = lever(70, y, 58, h, bk, "Brake", RGB(TEAL)); 
@@ -303,7 +324,8 @@ static void bottom_drive(float dt) {
         text(SMALL, bx + 59, ky + bh / 2 - 9, CENTER, RGB(PAPER), "keep %d", d.keep);
         if (button(bx, ky + bh, bw, bh - 6, "Uncouple rest", RGB(RED), d.coupled > d.keep) || kDown & KEY_SELECT) { int c = d.coupled; drive_uncouple(&d); if (d.coupled != c) snd_play(S_CLANK, .8f, 1); }
     }
-    float want = kHeld & KEY_L ? -1 : kHeld & KEY_R ? 1 : 0; look += (want - look) * fminf(1, dt * 9); if (fabsf(look - want) < .01f) look = want;
+    static float side = -1; bool l = kHeld & KEY_L, r = kHeld & KEY_R, turn = (l && r) || bk2; if (l != r) side = l ? -1 : 1;
+    float want = turn || (l || r) ? side : 0; back += ((turn ? 1 : 0) - back) * fminf(1, dt * 8); if (fabsf(back - turn) < .01f) back = turn; look += (want - look) * fminf(1, dt * 9); if (fabsf(look - want) < .01f) look = want;
     float pw = stick_x * .7f; pan += (pw - pan) * fminf(1, dt * 7);
     int puffs = d.puffs, coupled = d.coupled, board = d.boarding; float worst = 0; for (int i = 0; i < N_FAULTS; i++) if (i != F_SPEED) worst += d.fault[i];
     for (int i = 0; i < 2 * DEV_SPEED; i++) drive_step(&d, dt / 2);
@@ -337,7 +359,7 @@ static const char *const HELP[5][2] = {
     {"Welcome aboard!", "The Merrow Island Railway is yours to manage. Run the lines, look after the track, and send me a good report every Friday.\n\nDame Odette Plume, Director"},
     {"First Rate Engines", "Engines grow less useful as they work. Take a tired engine on a quest and score 70 or more: it becomes a First Rate Engine and works at a full 100%."},
     {"Running the lines", "Give each engine a line and a job that suits it. Shunters bring in more cargo. Signals let two trains share a section. Fast signs on worn track cause mishaps."},
-    {"In the cab", "Open the regulator to go, use the brake to stop. Shovel coal for steam and add water before it runs low. Hold L or R to look out of each side."},
+    {"In the cab", "Open the regulator to go, use the brake to stop. Shovel coal for steam and add water before it runs low. Hold L or R to look out, or both to look back."},
     {"Driving well", "Obey the round speed signs and stop at red signals. Whistle at the yellow W boards. Stop level with the chequered marker. Be gentle!"},
 };
 static void intro(void) {
@@ -434,7 +456,7 @@ static bool frame(void) { // false when it is time to leave
             case SC_TITLE: case SC_OPTIONS: image(IMG_TITLE, 0, 0, 1, 1); text(TITLE, 201, 13, CENTER, RGBA(INK, 160), "Merrow Island Railway"); text(TITLE, 200, 11, CENTER, RGB(CREAM), "Merrow Island Railway"); break;
             case SC_INTRO: intro(); break;
             case SC_ISLAND: top_island(); break;
-            case SC_DRIVE: draw_scene(t, &d, look, pan, T, iod * (eye ? 1 : -1), !eye); top_drive(); break;
+            case SC_DRIVE: draw_scene(t, &d, look, back, pan, T, iod * (eye ? 1 : -1), !eye); top_drive(); break;
             case SC_RESULT: top_result(); break;
             case SC_REPORT: top_report(); break;
             case SC_OVER: rect(0, 0, 400, 240, RGB(INK)); text(TITLE, 200, 80, CENTER, RGB(CREAM), "The railway has closed"); text(BODY, 200, 120, CENTER, RGB(PAPER), "The money ran out, but the engines believe in you."); break;

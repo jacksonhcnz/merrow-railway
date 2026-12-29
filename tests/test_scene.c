@@ -10,8 +10,8 @@ int main(void) {
         for (int s = 0; s < 4; s++) g.line[l].sec[s].signal = 1;
         g.quest[0] = (Quest){.live = 1, .type = t, .line = l, .from = 0, .to = 2, .weather = w, .seed = 99 + w + t * 5};
         drive_start(&d, &g, 0, t);
-        for (float s = 20; s < d.len; s += 55) for (int k = -1; k <= 1; k++) {
-            d.s = s; d.regulator = 1; int m = scene_build(v, MAX_VERTS, &d, k, 0, s, &c); if (m > worst) worst = m; sum += m; n++;
+        for (float s = 20; s < d.len; s += 55) for (int k = -1; k <= 3; k++) { if (k == 0 && s > 400) continue;
+            d.s = s; d.regulator = 1; int m = scene_build(v, MAX_VERTS, &d, k > 1 ? k * 2 - 5 : k, k > 1, 0, s, &c); if (m > worst) worst = m; sum += m; n++;
             assert(m < MAX_VERTS - 24 && m % 3 == 0 && c.sky % 3 == 0); for (int i = 0; i < m; i += 7) assert(isfinite(v[i].x + v[i].y + v[i].z));
         }
     }

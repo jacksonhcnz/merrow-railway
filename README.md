@@ -25,9 +25,10 @@ helper who looks after the coal and water for you.
 | D-pad left / right | Reverser (when stopped) |
 | Y / X / A | Shovel coal / add water / whistle |
 | L / R (hold) | Look out of the left / right side |
+| L + R together | Look back along the train (or hold "Look back" on the touch screen) |
 | Circle Pad | Turn your head |
 | SELECT | Uncouple (shunting) |
-| START | Pause |
+| START | Quest card and pause (or tap the objective line) |
 
 On the island: L / R change tab, X changes speed, START saves and returns to the title.
 

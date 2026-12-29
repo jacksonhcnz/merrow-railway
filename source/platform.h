@@ -26,7 +26,7 @@ void frame_end(void);
 double clock_seconds(void);
 float depth_slider(void);                 // 0..1
 void target(Target t, u32 clear);         // clear a screen and draw on it
-void draw_scene(Target t, const Drive *d, float look, float pan, float time, float iod, bool build);
+void draw_scene(Target t, const Drive *d, float look, float back, float pan, float time, float iod, bool build);
 float font_width(FontId f, const char *s);
 void font_draw(FontId f, float x, float y, u32 color, const char *s);
 void storage_ready(void);                 // make the save folder
