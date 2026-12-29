@@ -23,7 +23,7 @@ typedef struct {
 typedef struct {
     const char *name, *wheels; uint32_t body, trim;
     int mph; float te, mass; unsigned char pax, goods, shunt; // 1..3 suitability
-    int upkeep; const char *blurb;
+    const char *blurb;
 } EngineDef;
 
 #define N_PAINTS 12
@@ -46,27 +46,27 @@ typedef enum { KIT_NONE, KIT_PLOUGH, KIT_LAMP, KIT_BRUSH, N_KITS } Kit; // one f
 typedef struct { uint8_t limit, signal, blocked; float cond; } Section;
 typedef struct {
     uint8_t owned, crew, weather, forecast; Section sec[MAX_SEC];
-    float pax[MAX_STOPS], cargo[MAX_STOPS]; float today, yesterday;
+    float pax[MAX_STOPS], cargo[MAX_STOPS]; float today, yesterday; // passengers and cargo carried
 } Line;
 typedef struct {
     uint8_t owned, job, state, firstRate; int8_t line, stop, dir; uint8_t kit;
-    float useful, cond, pos, timer; int load; float earned;
+    float useful, cond, pos, timer; int load; float carried; // today
 } Engine;
 typedef struct { uint8_t paint[3]; float clean, oil; } Care; // paint: body, trim, wheels; 0 = as built
 typedef struct {
-    uint8_t live, type, line, from, to, weather, story; uint32_t seed; int reward, days;
+    uint8_t live, type, line, from, to, weather, story; uint32_t seed; int unused, days; // the unused fields once held money; saves keep their places
 } Quest;
-typedef enum { G_PASSENGERS, G_CARGO, G_QUESTS, G_PROFIT, N_GOALS } GoalType;
+typedef enum { G_PASSENGERS, G_CARGO, G_QUESTS, G_FIRST, N_GOALS } GoalType;
 typedef struct {
-    int week, pax, cargo, quests, incidents; float income, costs;
-    int grade, bonus; uint8_t met[2]; GoalType goal[2]; int target[2];
+    int week, pax, cargo, quests, incidents; float unused[2];
+    int grade, standing; uint8_t met[2]; GoalType goal[2]; int target[2];
 } Report;
 
 typedef struct {
     uint32_t magic, version;
-    uint32_t rng; int day; float minute, money, rep;
+    uint32_t rng; int day; float minute, unused, rep;
     Line line[N_LINES]; Engine eng[N_ENGINES]; Quest quest[N_QUESTS];
-    Report now, last; uint8_t reportReady, seenIntro, rescued, over;
+    Report now, last; uint8_t reportReady, seenIntro, jobs, unused2; // jobs: done by the track gang today
     char news[72]; float newsAge;
     // Added in version 2. Older saves end here.
     Care care[N_ENGINES]; uint16_t done[N_QTYPES]; uint32_t earned; // quests finished by kind; engines that have been First Rate
@@ -86,15 +86,15 @@ bool  line_joins(const Game *g, int l);
 uint32_t engine_paint(const Game *g, int e, int part);
 void  engine_cleaned(Game *g, int e);
 void  engine_oiled(Game *g, int e);
-int   service_cost(const Game *g, int e);
+#define GANG_JOBS 3 // relaying and signal building each day
+int   gang_left(const Game *g);
+void  gang_send(Game *g, int l);                // the big gang looks after one line at a time
+const char *quest_helps(const Game *g, int type); // who or what this kind of quest brings closer, or NULL
 bool  service_engine(Game *g, int e);
-int   relay_cost(const Game *g, int l, int s);
 bool  relay_section(Game *g, int l, int s);
-int   signal_cost(void);
-bool  buy_signal(Game *g, int l, int s);
+bool  build_signal(Game *g, int l, int s);
 void  cycle_limit(Game *g, int l, int s);
 int   safe_limit(float cond);                 // highest safe index into LIMITS
-int   crew_cost(int l, int level);
 int   goal_value(const Game *g, int i);
 const char *goal_text(int type);
 int   quest_finish(Game *g, int q, int e, int score); // returns usefulness gained

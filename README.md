@@ -45,7 +45,8 @@ Crane: D-pad or the touch buttons swing the jib and move the hook. A hooks on. L
 ## Milestones
 Engines and lines are not bought. They arrive when enough different engines have been First Rate and
 enough quests of the right kinds are finished (a score of 40 or more counts). The Lines tab and each locked engine show what is
-left. Money pays for track, signals, servicing and daily running.
+left. There is no money: servicing keeps an engine in the workshop for a few hours, and the track gang can
+do three jobs a day (relaying track or building signals).
 
 ## Weather
 | Weather | Fit this | Without it |
@@ -73,7 +74,7 @@ Browser saves and 3DS saves are not interchangeable.
 ## Code
 | File | What it holds |
 |---|---|
-| `source/core.c` | Lines, engines, track, money, quests, weekly report |
+| `source/core.c` | Lines, engines, track, quests, milestones, weekly report |
 | `source/drive.c` | Engine physics, signals, stations, shunting, scoring |
 | `source/scene.c` | The 3D view, built as triangles |
 | `source/ui.c`, `source/synth.c` | Shared widgets and sound effects |

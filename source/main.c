@@ -10,7 +10,7 @@
 #else
 #define DEV_SPEED 1
 #endif
-typedef enum { SC_TITLE, SC_INTRO, SC_ISLAND, SC_DRIVE, SC_RESULT, SC_REPORT, SC_OVER, SC_OPTIONS, SC_CARE } Screen;
+typedef enum { SC_TITLE, SC_INTRO, SC_ISLAND, SC_DRIVE, SC_RESULT, SC_REPORT, SC_OPTIONS, SC_CARE } Screen;
 typedef enum { T_LINES, T_ENGINES, T_TRACK, T_QUESTS, T_OFFICE } Tab;
 static Game g; static Drive d; static Screen sc = SC_TITLE; static Tab tab = T_QUESTS;
 static int selLine, selEng = -1, selQuest = -1, qEng, speed = 1, gain, frame_no, introPage, carry; static bool paused, briefing, saveFailed; static char fresh[96]; static float look, back, pan, T, saved, devIod;
@@ -22,7 +22,8 @@ static void slot_path(char *o, size_t n, int i, const char *ext) { snprintf(o, n
 static SlotState load(Game *o, int i) {
     char p[64]; slot_path(p, sizeof p, i, "bin"); FILE *f = fopen(p, "rb"); if (!f) return EMPTY;
     memset(o, 0, sizeof *o); size_t n = fread(o, 1, sizeof *o, f); fclose(f);
-    if (o->version == 1 && n == offsetof(Game, care)) { game_upgrade(o); n = sizeof *o; } // saved before milestones and weather
+    if (o->version == 1 && n == offsetof(Game, care)) n = sizeof *o; // saved before milestones and weather
+    if (n == sizeof *o) game_upgrade(o);
     bool ok = n == sizeof *o && game_valid(o); return ok ? GOOD : DAMAGED;
 }
 static void load_all(void) {
@@ -38,7 +39,7 @@ static bool write_file(const char *path, const char *tmp, const void *d, size_t 
 static void save(void) { char p[64], t[64]; slot_path(p, sizeof p, slot, "bin"); slot_path(t, sizeof t, slot, "new"); saveFailed = !write_file(p, t, &g, sizeof g); saved = 2.5f; }
 static void options_load(void) { Options o; FILE *f = fopen(SAVE_DIR "/options.bin", "rb"); if (!f) return; if (fread(&o, sizeof o, 1, f) == 1 && o.version == 1 && o.music <= 5 && o.sfx <= 5 && o.fireman <= 1) opt = o; fclose(f); }
 static void go_title(void) { load_all(); menuSel = slot; asking = -1; sc = SC_TITLE; }
-static void enter_railway(void) { sc = g.over ? SC_OVER : g.reportReady ? SC_REPORT : g.seenIntro ? SC_ISLAND : SC_INTRO; tab = T_QUESTS; selLine = 0; selEng = selQuest = -1; speed = 1; introPage = 0; }
+static void enter_railway(void) { sc = g.reportReady ? SC_REPORT : g.seenIntro ? SC_ISLAND : SC_INTRO; tab = T_QUESTS; selLine = 0; selEng = selQuest = -1; speed = 1; introPage = 0; }
 static void new_railway(int i) { slot = i; game_new(&g, (u32)(clock_seconds() * 1e6) ^ 0x5bd1e995u * (i + 1)); enter_railway(); }
 static void bar(float x, float y, float w, float h, float v, u32 c) { rrect(x, y, w, h, h / 2, RGB(0xCDBE98)); if (v > .04f) rrect(x, y, fmaxf(h, w * v), h, h / 2, c); }
 static u32 health(float v) { return v >= 70 ? RGB(GREEN) : v >= 45 ? RGB(BRASS) : RGB(RED); }
@@ -83,7 +84,8 @@ static void top_bars(void) {
     rect(0, 0, 400, 20, RGBA(INK, 235)); rect(0, 20, 400, 1.5f, RGB(BRASS));
     static const char *const dn[5] = {"Mon", "Tue", "Wed", "Thu", "Fri"};
     text(BODY, 8, 0, LEFT, RGB(CREAM), "Week %d  %s  %02d:%02d", g.now.week, dn[(g.day - 1) % 5], (int)g.minute / 60, ((int)g.minute % 60) / 10 * 10);
-    text(BODY, 262, 0, RIGHT, g.money < 0 ? RGB(0xFF9080) : RGB(0xFFE07A), "\xC2\xA3%d", (int)g.money);
+    int fr = 0; for (int e = 0; e < N_ENGINES; e++) fr += g.eng[e].owned && g.eng[e].firstRate;
+    star(208, 10, 7, RGB(0xFFE07A)); text(SMALL, 219, 3, LEFT, RGB(CREAM), "%d First Rate", fr);
     text(SMALL, 338, 3, RIGHT, RGB(CREAM), "Standing"); bar(343, 7, 50, 7, g.rep / 100, health(g.rep));
     if (g.newsAge < 60 * 6 || speed == 0) { rect(0, 222, 400, 18, RGBA(INK, 225)); text(SMALL, 200, 224, CENTER, RGB(CREAM), "%s", g.news); }
 }
@@ -103,7 +105,7 @@ static void tab_lines(void) {
             else if (k) text(SMALL, 24, y + 13, LEFT, fit ? RGB(GREEN) : RGB(RED), "%s today: %s", weather_name(g.line[l].weather), fit ? "we are ready" : k == KIT_PLOUGH ? "fit a plough!" : k == KIT_LAMP ? "fit a lamp!" : "fit brushes!");
             else if (kit_for(g.line[l].forecast)) text(SMALL, 24, y + 13, LEFT, RGB(0xA86A1C), "%s tomorrow", weather_name(g.line[l].forecast));
             else text(SMALL, 24, y + 13, LEFT, RGB(MUTE), "%d engine%s working", n, n == 1 ? "" : "s");
-            text(SMALL, 310, y + 1, RIGHT, RGB(INK), "Today \xC2\xA3%d", (int)g.line[l].today); text(SMALL, 310, y + 13, RIGHT, RGB(MUTE), "Yesterday \xC2\xA3%d", (int)g.line[l].yesterday);
+            text(SMALL, 310, y + 1, RIGHT, RGB(INK), "Carried %d", (int)g.line[l].today); text(SMALL, 310, y + 13, RIGHT, RGB(MUTE), "Yesterday %d", (int)g.line[l].yesterday);
         } else {
             const Need *n = &LINE_NEED[l]; char b[80]; int c = 0; b[0] = 0;
             for (int i = 0; i < 3; i++) if (need_want(n, i)) c += snprintf(b + c, sizeof b - c, "%s%s %d/%d", c ? "   " : "", i ? qtype_name(n->type[i - 1]) : "First Rate", need_have(&g, n, i) > need_want(n, i) ? need_want(n, i) : need_have(&g, n, i), need_want(n, i));
@@ -115,7 +117,7 @@ static void tab_lines(void) {
 typedef enum { CLEAN, OIL, PAINT } Care3; static Care3 care; static void care_start(Care3 c);
 static void tab_engine_detail(int e) {
     Engine *n = &g.eng[e]; const EngineDef *E = &ENGINES[e]; char b[48];
-    header(E->name, NULL); text(SMALL, 310, 9, RIGHT, RGB(MUTE), n->owned ? "%s  \xC2\xA3%d a day" : "%s", E->wheels, E->upkeep);
+    header(E->name, NULL); text(SMALL, 310, 9, RIGHT, RGB(MUTE), n->owned ? "%s   carried %d today" : "%s", E->wheels, (int)n->carried);
     if (!n->owned) {
         text(SMALL, 10, 31, LEFT, RGB(MUTE), "%s", E->blurb);
         for (int j = 0; j < N_JOBS; j++) { text(SMALL, 10 + j * 82, 47, LEFT, RGB(INK), "%s", JOBS[j]); stars(16 + j * 82, 68, job_stars(e, j)); }
@@ -145,7 +147,7 @@ static void tab_engine_detail(int e) {
         for (int j = 0; j < N_JOBS; j++) { int x = 10 + j * 102; bool on = n->job == j; if (button(x, 94, 96, 32, "", on ? RGB(TEAL) : RGB(0xC9B98F), true)) engine_assign(&g, e, n->line, j); text(SMALL, x + 48, 95, CENTER, on ? RGB(WHITE) : RGB(INK), "%s", JOBS[j]); for (int i = 0; i < 3; i++) star(x + 37 + i * 11, 117, 5, i < job_stars(e, j) ? RGB(on ? 0xFFE07A : 0x8A6026) : RGBA(INK, 50)); }
     }
     snprintf(b, sizeof b, "Fit: %s", KIT_SHORT[n->kit]); if (button(10, 132, 96, 30, b, n->kit ? RGB(TEAL) : RGB(INK), true)) { engine_fit(&g, e, (n->kit + 1) % N_KITS); snd_play(S_CLANK, .5f, 1.2f); }
-    snprintf(b, sizeof b, "Service \xC2\xA3%d", service_cost(&g, e)); if (button(112, 132, 96, 30, b, RGB(BRASS), !shop && g.money >= service_cost(&g, e)) && service_engine(&g, e)) snd_play(S_CLANK, .7f, 1);
+    if (button(112, 132, 96, 30, "Service", RGB(BRASS), !shop) && service_engine(&g, e)) snd_play(S_CLANK, .7f, 1);
     if (button(214, 132, 96, 30, "Quest", RGB(RED), !stuck)) { qEng = e; tab = T_QUESTS; selQuest = -1; }
     static const char *const cn[3] = {"Clean", "Oil", "Paint"}; for (int i = 0; i < 3; i++) if (button(10 + i * 76, 168, 72, 32, cn[i], RGB(i == 0 ? 0x2F7FA0 : i == 1 ? 0x5A4A40 : 0x7A4BA0), true)) care_start(i);
     if (button(238, 168, 72, 32, "Back", RGB(INK), true)) selEng = -1;
@@ -165,35 +167,34 @@ static void tab_engines(void) {
     }
 }
 static void tab_track(void) {
-    Line *L = &g.line[selLine]; char b[32]; int step = 0;
+    Line *L = &g.line[selLine]; int step = 0, left = gang_left(&g);
     if (button(8, 4, 28, 24, "<", RGB(INK), true)) step = -1;
     if (button(284, 4, 28, 24, ">", RGB(INK), true)) step = 1;
     if (step) do selLine = (selLine + step + N_LINES) % N_LINES; while (!g.line[selLine].owned);
     if (!L->owned) { selLine = 0; return; }
     rrect(42, 4, 236, 24, 5, RGB(LINES[selLine].color)); text(BODY, 160, 6, CENTER, RGB(WHITE), "%s", LINES[selLine].name);
-    text(SMALL, 10, 30, LEFT, RGB(MUTE), "Section"); text(SMALL, 157, 30, CENTER, RGB(MUTE), "Sign"); text(SMALL, 206, 30, CENTER, RGB(MUTE), "Signals"); text(SMALL, 280, 30, CENTER, RGB(MUTE), "Relay");
+    text(SMALL, 10, 30, LEFT, RGB(MUTE), "Section"); text(SMALL, 157, 30, CENTER, RGB(MUTE), "Sign"); text(SMALL, 206, 30, CENTER, RGB(MUTE), "Signals"); text(SMALL, 280, 30, CENTER, RGB(MUTE), "Track");
     for (int s = 0; s < LINES[selLine].stops - 1; s++) {
         Section *S = &L->sec[s]; int y = 45 + s * 32; bool fast = S->limit > safe_limit(S->cond); rrect(5, y, 310, 30, 5, RGB(PAPER));
         text(SMALL, 10, y + 1, LEFT, RGB(INK), "%s", STATIONS[LINES[selLine].st[s]].name); text(SMALL, 64, y + 14, LEFT, RGB(INK), "to %s", STATIONS[LINES[selLine].st[s + 1]].name); bar(10, y + 19, 48, 6, S->cond / 100, S->blocked ? RGB(RED) : health(S->cond));
         roundel(157, y + 15, 13, LIMITS[S->limit]); if (fast) text(BODY, 176, y + 5, CENTER, RGB(RED), "!"); if (hit(136, y, 44, 30)) { cycle_limit(&g, selLine, s); snd_play(S_CLICK, .5f, 1.2f); }
         if (S->signal) { rect(205, y + 5, 2, 21, RGB(INK)); rect(190, y + 6, 16, 5, RGB(RED)); rect(194, y + 6, 3, 5, RGB(WHITE)); }
-        else { snprintf(b, sizeof b, "\xC2\xA3%d", signal_cost()); if (button(184, y + 4, 44, 21, b, RGB(TEAL), g.money >= signal_cost()) && buy_signal(&g, selLine, s)) snd_play(S_BELL, .6f, 1); }
-        snprintf(b, sizeof b, S->blocked ? "Clear \xC2\xA3%d" : "\xC2\xA3%d", relay_cost(&g, selLine, s));
-        if (button(248, y + 4, 62, 21, b, S->blocked ? RGB(RED) : RGB(BRASS), g.money >= relay_cost(&g, selLine, s) && (S->cond < 99 || S->blocked)) && relay_section(&g, selLine, s)) snd_play(S_CLANK, .7f, 1);
+        else if (button(184, y + 4, 44, 21, "Build", RGB(TEAL), left) && build_signal(&g, selLine, s)) snd_play(S_BELL, .6f, 1);
+        if (button(248, y + 4, 62, 21, S->blocked ? "Clear" : "Relay", S->blocked ? RGB(RED) : RGB(BRASS), left && (S->cond < 99 || S->blocked)) && relay_section(&g, selLine, s)) snd_play(S_CLANK, .7f, 1);
     }
-    static const char *const cn[3] = {"None", "Regular", "Full gang"}; text(SMALL, 10, 178, LEFT, RGB(INK), "Track gang"); text(SMALL, 10, 189, LEFT, RGB(MUTE), "\xC2\xA3%d a day", crew_cost(selLine, L->crew));
-    for (int i = 0; i < 3; i++) if (button(84 + i * 77, 178, 72, 22, cn[i], L->crew == i ? RGB(TEAL) : RGB(0xC9B98F), true)) L->crew = i;
+    text(SMALL, 10, 178, LEFT, left ? RGB(INK) : RGB(RED), left ? "Track gang: %d job%s left today" : "Track gang: all done, back tomorrow", left, left == 1 ? "" : "s"); text(SMALL, 10, 189, LEFT, RGB(MUTE), L->crew == 2 ? "The big gang keeps this line smooth" : "The big gang can mind one line");
+    if (button(222, 178, 90, 23, L->crew == 2 ? "Here now" : "Send them", L->crew == 2 ? RGB(TEAL) : RGB(INK), true) && L->crew != 2) { gang_send(&g, selLine); snd_play(S_CLANK, .6f, 1); }
 }
 static bool can_quest(int e) { return g.eng[e].owned && g.eng[e].state != ES_WORKSHOP && g.eng[e].state != ES_BROKEN; }
 static const u32 QCOL[N_QTYPES] = {TEAL, 0xB5622F, 0x6B4A86, RED, 0xC9882A, 0xB8860B};
 static void tab_quests(void) {
     if (selQuest >= 0 && !g.quest[selQuest].live) selQuest = -1;
     if (selQuest < 0) {
-        header("Quests", "Recharge an engine");
+        header("Quests", "Tap one to see it");
         for (int i = 0; i < N_QUESTS; i++) {
             const Quest *q = &g.quest[i]; int y = 32 + i * 42; rrect(6, y, 308, 39, 6, RGB(PAPER)); if (!q->live) { text(SMALL, 160, y + 12, CENTER, RGB(MUTE), "A new quest arrives in the morning"); continue; }
             rrect(6, y, 70, 39, 6, RGB(QCOL[q->type])); text(SMALL, 41, y + 12, CENTER, RGB(WHITE), "%s", qtype_name(q->type));
-            text(BODY, 83, y + 2, LEFT, RGB(INK), "%s", quest_title(q)); text(SMALL, 83, y + 21, LEFT, RGB(MUTE), "%s", LINES[q->line].name); text(SMALL, 308, y + 21, RIGHT, q->days < 2 ? RGB(RED) : RGB(MUTE), "\xC2\xA3%d   %d day%s", q->reward, q->days, q->days == 1 ? "" : "s");
+            text(BODY, 83, y + 2, LEFT, RGB(INK), "%s", quest_title(q)); text(SMALL, 83, y + 21, LEFT, RGB(MUTE), "%s", LINES[q->line].name); text(SMALL, 308, y + 21, RIGHT, q->days < 2 ? RGB(RED) : RGB(MUTE), "%d day%s left", q->days, q->days == 1 ? "" : "s");
             if (hit(6, y, 308, 39)) { selQuest = i; snd_play(S_CLICK, .5f, 1); return; }
         }
         return;
@@ -218,10 +219,10 @@ static void tab_quests(void) {
 static void tab_office(void) {
     header("Director's Office", NULL); text(SMALL, 10, 32, LEFT, RGB(MUTE), "Dame Odette Plume expects, by Friday night:");
     for (int i = 0; i < 2; i++) {
-        int v = goal_value(&g, i), t = g.now.target[i], y = 50 + i * 34; rrect(6, y, 308, 31, 5, RGB(PAPER)); bool cash = g.now.goal[i] == G_PROFIT;
-        text(BODY, 12, y, LEFT, RGB(INK), "%s", goal_text(g.now.goal[i])); text(BODY, 308, y, RIGHT, v >= t ? RGB(GREEN) : RGB(INK), cash ? "\xC2\xA3%d of \xC2\xA3%d" : "%d of %d", v, t); bar(12, y + 20, 296, 6, v < 0 ? 0 : v > t ? 1 : v / (float)t, v >= t ? RGB(GREEN) : RGB(BRASS));
+        int v = goal_value(&g, i), t = g.now.target[i], y = 50 + i * 34; rrect(6, y, 308, 31, 5, RGB(PAPER));
+        text(BODY, 12, y, LEFT, RGB(INK), "%s", goal_text(g.now.goal[i])); text(BODY, 308, y, RIGHT, v >= t ? RGB(GREEN) : RGB(INK), "%d of %d", v, t); bar(12, y + 20, 296, 6, v < 0 ? 0 : v > t ? 1 : v / (float)t, v >= t ? RGB(GREEN) : RGB(BRASS));
     }
-    text(SMALL, 10, 122, LEFT, RGB(INK), "This week   In \xC2\xA3%d   Out \xC2\xA3%d   Mishaps %d", (int)g.now.income, (int)g.now.costs, g.now.incidents);
+    text(SMALL, 10, 122, LEFT, RGB(INK), "This week   Passengers %d   Cargo %d   Mishaps %d", g.now.pax, g.now.cargo, g.now.incidents);
     static const char *const sn[3] = {"Pause", "Normal", "Fast"}; for (int i = 0; i < 3; i++) if (button(10 + i * 102, 142, 96, 24, sn[i], speed == i ? RGB(TEAL) : RGB(0xC9B98F), true)) speed = i;
     if (button(10, 174, 96, 26, saved > 0 ? saveFailed ? "Not saved!" : "Saved!" : "Save", RGB(INK), true)) save();
     if (button(112, 174, 96, 26, "Options", RGB(INK), true)) { optBack = SC_ISLAND; sc = SC_OPTIONS; }
@@ -343,7 +344,7 @@ static void quest_card(void) {
     char o[64]; objective(o, sizeof o); rect(0, 0, 320, 240, RGB(DARK)); rrect(6, 6, 308, 228, 8, RGB(CREAM)); rrect(14, 13, 72, 20, 6, RGB(QCOL[d.q.type])); text(SMALL, 50, 16, CENTER, RGB(WHITE), "%s", qtype_name(d.q.type));
     text(SMALL, 304, 16, RIGHT, RGB(MUTE), "%s, %s", ENGINES[d.engine].name, LINES[d.q.line].name); text(TITLE, 14, 36, LEFT, RGB(INK), "%s", quest_title(&d.q)); rect(14, 63, 292, 1.5f, RGB(BRASS));
     text_wrap(BODY, 14, 68, 292, 18, RGB(INK), quest_story(&d.q)); rrect(14, 108, 292, 24, 5, RGB(PAPER)); tri2(21, 114, 21, 126, 29, 120, RGB(RED)); text(BODY, 36, 110, LEFT, RGB(INK), "%s", o);
-    int left = d.par - d.time; text(SMALL, 14, 138, LEFT, RGB(MUTE), left >= 0 ? "Time in hand %d:%02d" : "Running late by %d:%02d", abs(left) / 60, abs(left) % 60); text(SMALL, 306, 138, RIGHT, RGB(MUTE), "Reward up to \xC2\xA3%d", d.q.reward);
+    int left = d.par - d.time; text(SMALL, 14, 138, LEFT, RGB(MUTE), left >= 0 ? "Time in hand %d:%02d" : "Running late by %d:%02d", abs(left) / 60, abs(left) % 60); const char *hp = quest_helps(&g, d.q.type); if (hp) text(SMALL, 306, 138, RIGHT, RGB(TEAL), "Helps unlock %s", hp);
     int need = kit_for(d.q.weather); if (need && d.kit != need && !d.shunt) text(SMALL, 14, 153, LEFT, RGB(RED), "%s ahead, and nothing fitted for it!", weather_name(d.q.weather)); else text(SMALL, 14, 153, LEFT, RGB(MUTE), "Score 70 or more for a First Rate Engine.");
     if (button(14, 176, briefing ? 292 : 176, 42, briefing ? "Start the quest" : "Carry on", RGB(TEAL), true) || (kDown & KEY_A)) paused = briefing = false;
     if (!briefing && button(198, 176, 108, 42, "Give up", RGB(RED), true)) { d.state = D_DONE; d.score = 0; paused = false; }
@@ -515,16 +516,16 @@ static void top_result(void) {
     int y = 86, shown = 0; for (int i = 0; i < N_FAULTS; i++) if (d.fault[i] >= .5f && shown < 6) { text(SMALL, 180, y, LEFT, RGB(INK), "%s", fault_name(i)); text(SMALL, 376, y, RIGHT, RGB(RED), "-%d", (int)(d.fault[i] + .5f)); y += 17; shown++; }
     if (!shown) text(BODY, 280, 100, CENTER, RGB(GREEN), d.score ? "A perfect run!" : "Quest given up");
     if (fresh[0]) { rrect(24, 206, 352, 20, 6, RGB(GREEN)); text(BODY, 200, 206, CENTER, RGB(WHITE), "%s", fresh); }
-    text(BODY, 280, fresh[0] ? 184 : 194, CENTER, RGB(INK), "Earned \xC2\xA3%d", carry);
+    text(BODY, 280, fresh[0] ? 184 : 194, CENTER, RGB(INK), "Standing %+d", carry);
 }
 static const char *const GRADES[5] = {"Let's try again", "Getting there", "Good", "Very good", "Outstanding"};
 static void top_report(void) {
     static const char *const say[5] = {"Never mind! Every railway has a bumpy week.", "A good try. Your tired engines would love a quest.", "Steady work. Now let us aim a little higher.", "The passengers are smiling. So, very nearly, am I.", "Splendid! I have framed this one for the office."};
     const Report *r = &g.last; rect(0, 0, 400, 240, RGB(INK)); rrect(14, 8, 372, 224, 8, RGB(CREAM)); text(TITLE, 200, 12, CENTER, RGB(INK), "Weekly Report  No. %d", r->week); rect(30, 42, 340, 2, RGB(BRASS));
-    text(BODY, 30, 50, LEFT, RGB(INK), "Money in"); text(BODY, 190, 50, RIGHT, RGB(GREEN), "\xC2\xA3%d", (int)r->income); text(BODY, 30, 70, LEFT, RGB(INK), "Money out"); text(BODY, 190, 70, RIGHT, RGB(RED), "\xC2\xA3%d", (int)r->costs);
+    text(BODY, 30, 50, LEFT, RGB(INK), "Quests done"); text(BODY, 190, 50, RIGHT, RGB(INK), "%d", r->quests); text(BODY, 30, 70, LEFT, RGB(INK), "Mishaps"); text(BODY, 190, 70, RIGHT, RGB(INK), "%d", r->incidents);
     text(BODY, 216, 50, LEFT, RGB(INK), "Passengers"); text(BODY, 370, 50, RIGHT, RGB(INK), "%d", r->pax); text(BODY, 216, 70, LEFT, RGB(INK), "Cargo"); text(BODY, 370, 70, RIGHT, RGB(INK), "%d", r->cargo);
     for (int i = 0; i < 2; i++) { int y = 96 + i * 21; circle(38, y + 10, 7, r->met[i] ? RGB(GREEN) : RGB(0xCDBE98)); if (r->met[i]) { line(34, y + 10, 37, y + 13, 2, RGB(WHITE)); line(37, y + 13, 42, y + 6, 2, RGB(WHITE)); } text(BODY, 54, y, LEFT, RGB(INK), "%s: %d", goal_text(r->goal[i]), r->target[i]); text(BODY, 370, y, RIGHT, r->met[i] ? RGB(GREEN) : RGB(MUTE), r->met[i] ? "Done" : "Next time"); }
-    rect(30, 142, 340, 1, RGB(PAPER)); text(TITLE, 200, 144, CENTER, r->grade >= 3 ? RGB(GREEN) : r->grade == 2 ? RGB(TEAL) : RGB(RED), "%s", GRADES[r->grade]); text(SMALL, 200, 176, CENTER, RGB(INK), "\"%s\"", say[r->grade]); text(SMALL, 200, 191, CENTER, RGB(MUTE), "Dame Odette Plume, Director"); text(BODY, 200, 208, CENTER, RGB(INK), "Bonus \xC2\xA3%d", r->bonus);
+    rect(30, 142, 340, 1, RGB(PAPER)); text(TITLE, 200, 144, CENTER, r->grade >= 3 ? RGB(GREEN) : r->grade == 2 ? RGB(TEAL) : RGB(RED), "%s", GRADES[r->grade]); text(SMALL, 200, 176, CENTER, RGB(INK), "\"%s\"", say[r->grade]); text(SMALL, 200, 191, CENTER, RGB(MUTE), "Dame Odette Plume, Director"); text(BODY, 200, 208, CENTER, RGB(INK), "Standing now %d%%", r->standing);
 }
 static const char *const HELP[5][2] = {
     {"Welcome aboard!", "The Merrow Island Railway is yours to manage. Run the lines, look after the track, and send me a good report every Friday.\n\nDame Odette Plume, Director"},
@@ -562,8 +563,8 @@ static void menu(void) {
         else if (st == DAMAGED) { text(BODY, 60, y + 7, LEFT, RGB(RED), "This save can't be read"); text(SMALL, 60, y + 26, LEFT, RGB(MUTE), "Clear it to use the slot again"); }
         else {
             int le = 0, en = 0, fr = 0; for (int k = 0; k < N_LINES; k++) le += s->line[k].owned; for (int k = 0; k < N_ENGINES; k++) { en += s->eng[k].owned; fr += s->eng[k].owned && s->eng[k].firstRate; }
-            text(BODY, 60, y + 4, LEFT, RGB(INK), "Week %d", s->now.week); text(BODY, 256, y + 4, RIGHT, s->money < 0 ? RGB(RED) : RGB(INK), "\xC2\xA3%d", (int)s->money);
-            snprintf(b, sizeof b, "%d lines, %d engines", le, en); text(SMALL, 60, y + 26, LEFT, RGB(MUTE), "%s", s->over ? "Time for a fresh start" : b); if (fr) { star(236, y + 34, 6, RGB(BRASS)); text(SMALL, 246, y + 26, LEFT, RGB(INK), "%d", fr); }
+            text(BODY, 60, y + 4, LEFT, RGB(INK), "Week %d", s->now.week); text(SMALL, 256, y + 7, RIGHT, RGB(MUTE), "Standing %d%%", (int)s->rep);
+            snprintf(b, sizeof b, "%d lines, %d engines", le, en); text(SMALL, 60, y + 26, LEFT, RGB(MUTE), "%s", b); if (fr) { star(236, y + 34, 6, RGB(BRASS)); text(SMALL, 246, y + 26, LEFT, RGB(INK), "%d", fr); }
         }
         if (st != EMPTY) { bin_icon(288, y + 25, RGB(MUTE), RGB(CREAM)); if (hit(266, y, 44, 50)) { snd_play(S_CLICK, .5f, 1); asking = menuSel = i; return; } }
         if (hit(10, y, st == EMPTY ? 300 : 254, 50) || (kDown & KEY_A && menuSel == i)) {
@@ -593,9 +594,9 @@ static void start_up(void) {
     storage_ready(); options_load(); snd_init(); load_all();
 #ifdef DEVTOOLS // jump straight to a scene described on the SD card
     { int devKit = 0, devStage = -1, devAll = 0, devStory = 0; FILE *f = fopen(SAVE_DIR "/dev.txt", "r"); int m = -1, a = 0, b = 0, c = 0, w = 0, e = 0; float at = 0, v = 0; if (f) { if (fscanf(f, "%d %d %d %d %d %d %f %f %f", &m, &a, &b, &c, &w, &e, &at, &v, &devIod) < 1) m = -1; char x[16]; while (fscanf(f, "%15s", x) == 1) { if (!strcmp(x, "kit")) devKit = 1; if (!strcmp(x, "lift")) devStage = R_LIFT; if (!strcmp(x, "home")) devStage = R_HOME; if (!strcmp(x, "all")) devAll = 1; if (x[0] == 115) devStory = x[1] - 48; } fclose(f); }
-      if (m >= 0) { game_new(&g, 5); g.seenIntro = 1; g.money = 9000; sc = SC_ISLAND; for (int i = 0; i < N_LINES; i++) g.line[i].owned = 1; for (int i = 0; i < N_ENGINES; i++) { g.eng[i].owned = i < (devAll ? 8 : 6); if (i > 1 && i < 6) engine_assign(&g, i, i, i % 3); } g.line[0].sec[1].signal = 1; }
+      if (m >= 0) { game_new(&g, 5); g.seenIntro = 1; sc = SC_ISLAND; for (int i = 0; i < N_LINES; i++) g.line[i].owned = 1; for (int i = 0; i < N_ENGINES; i++) { g.eng[i].owned = i < (devAll ? 8 : 6); if (i > 1 && i < 6) engine_assign(&g, i, i, i % 3); } g.line[0].sec[1].signal = 1; }
       if (m >= 10) { g.eng[0].firstRate = 1; g.eng[0].useful = 97; g.eng[3].useful = 31; game_tick(&g, 700); tab = m % 5; if (m >= 15) { g.day = 5; g.minute = DAY_END - 5; g.line[0].sec[2].blocked = 1; g.line[0].sec[1].cond = 41; } selLine = a; selEng = b; selQuest = c; qEng = e; }
-      else if (m >= 0) { for (int i = 0; i < 4; i++) g.line[a].sec[i].signal = 1; g.quest[0] = (Quest){.live = 1, .type = m, .line = a, .from = b, .to = c, .weather = w, .seed = 77, .story = devStory, .reward = 250, .days = 3}; selQuest = 0; if (devKit) g.eng[e].kit = kit_for(w); drive_start(&d, &g, 0, e); if (at > 0) d.s = at; if (d.rescue && devStage >= 0) { d.stage = devStage; d.s = devStage == R_LIFT ? d.site - 15 : at; if (devStage == R_HOME) for (int i = 0; i < 2; i++) d.stray[i] = (Stray){.kind = d.stray[i].kind, .on = 1}; for (int i = 0; i < d.nm; i++) if (d.mark[i].type >= M_CRANE) d.mark[i].done = 1; } if (d.shunt) d.points[0] = b; d.v = v; d.time = .01f; d.brake = v > 0 ? 0 : 1; d.regulator = v > 0 ? .5f : 0; for (int i = 0; i < d.nm; i++) if (d.mark[i].s < d.s - 1) d.mark[i].done = 1; sc = SC_DRIVE; } }
+      else if (m >= 0) { for (int i = 0; i < 4; i++) g.line[a].sec[i].signal = 1; g.quest[0] = (Quest){.live = 1, .type = m, .line = a, .from = b, .to = c, .weather = w, .seed = 77, .story = devStory, .days = 3}; selQuest = 0; if (devKit) g.eng[e].kit = kit_for(w); drive_start(&d, &g, 0, e); if (at > 0) d.s = at; if (d.rescue && devStage >= 0) { d.stage = devStage; d.s = devStage == R_LIFT ? d.site - 15 : at; if (devStage == R_HOME) for (int i = 0; i < 2; i++) d.stray[i] = (Stray){.kind = d.stray[i].kind, .on = 1}; for (int i = 0; i < d.nm; i++) if (d.mark[i].type >= M_CRANE) d.mark[i].done = 1; } if (d.shunt) d.points[0] = b; d.v = v; d.time = .01f; d.brake = v > 0 ? 0 : 1; d.regulator = v > 0 ? .5f : 0; for (int i = 0; i < d.nm; i++) if (d.mark[i].s < d.s - 1) d.mark[i].done = 1; sc = SC_DRIVE; } }
 #endif
 }
 static double last; static float outx, turnA = 1.95f; static int outSel = -1;
@@ -604,7 +605,7 @@ static int round_scene(Vert *o, int max, Camera *c) { return scene_round(o, max,
 static bool frame(void) { // false when it is time to leave
         input_poll(); double now = clock_seconds(); float dt = now - last; last = now; if (dt > .05f) dt = .05f; if (dt < 0) dt = 0; T += dt; frame_no++; if (saved > 0) saved -= dt;
         Screen was = sc; float iod = depth_slider() * .06f + devIod; snd_music(sc != SC_DRIVE);
-        if (sc == SC_ISLAND && !g.reportReady && !g.over) { static const float rate[3] = {0, 9, 27}; game_tick(&g, dt * rate[speed]); }
+        if (sc == SC_ISLAND && !g.reportReady) { static const float rate[3] = {0, 9, 27}; game_tick(&g, dt * rate[speed]); }
         frame_begin();
         // The bottom screen goes first: in the cab it also moves the train.
         target(ON_BOTTOM, RGB(INK));
@@ -618,14 +619,13 @@ static bool frame(void) { // false when it is time to leave
         case SC_DRIVE: bottom_drive(dt); break;
         case SC_CARE: bottom_care(dt); break;
         case SC_RESULT: panel(); if (button(60, 96, 200, 48, "Back to the railway", RGB(RED), true) || kDown & KEY_A) { sc = SC_ISLAND; tab = T_ENGINES; selEng = selQuest = -1; } break;
-        case SC_REPORT: panel(); text(BODY, 160, 60, CENTER, RGB(INK), "The weekly report is in"); if (button(60, 100, 200, 48, "Yes, Director!", RGB(RED), true) || kDown & KEY_A) { g.reportReady = 0; sc = g.over ? SC_OVER : SC_ISLAND; tab = T_OFFICE; save(); } break;
-        case SC_OVER: panel(); if (button(60, 96, 200, 48, "Try again", RGB(RED), true)) { new_railway(slot); g.seenIntro = 1; sc = SC_ISLAND; save(); } break;
+        case SC_REPORT: panel(); text(BODY, 160, 60, CENTER, RGB(INK), "The weekly report is in"); if (button(60, 100, 200, 48, "Yes, Director!", RGB(RED), true) || kDown & KEY_A) { g.reportReady = 0; sc = SC_ISLAND; tab = T_OFFICE; save(); } break;
         }
         if (was == SC_ISLAND && g.reportReady) { sc = SC_REPORT; snd_play(S_BELL, .8f, 1); }
-        if (was == SC_DRIVE && d.state == D_DONE) { float m = g.now.income; int le = 0, ee = 0; for (int i = 0; i < N_LINES; i++) le |= g.line[i].owned << i; for (int i = 0; i < N_ENGINES; i++) ee |= g.eng[i].owned << i;
+        if (was == SC_DRIVE && d.state == D_DONE) { float m = g.rep; int le = 0, ee = 0; for (int i = 0; i < N_LINES; i++) le |= g.line[i].owned << i; for (int i = 0; i < N_ENGINES; i++) ee |= g.eng[i].owned << i;
             gain = quest_finish(&g, selQuest, d.engine, d.score); int c = 0; fresh[0] = 0;
             for (int i = 0; i < N_ENGINES; i++) if (g.eng[i].owned && !(ee >> i & 1) && c < 60) c += snprintf(fresh + c, sizeof fresh - c, "%s%s", c ? ", " : "New: ", ENGINES[i].name);
-            for (int i = 0; i < N_LINES; i++) if (g.line[i].owned && !(le >> i & 1) && c < 60) c += snprintf(fresh + c, sizeof fresh - c, "%s%s", c ? ", " : "New: ", LINES[i].name); carry = (int)(g.now.income - m); selQuest = -1; sc = SC_RESULT; snd_play(d.score >= 70 ? S_BELL : S_COIN, .9f, 1); save(); }
+            for (int i = 0; i < N_LINES; i++) if (g.line[i].owned && !(le >> i & 1) && c < 60) c += snprintf(fresh + c, sizeof fresh - c, "%s%s", c ? ", " : "New: ", LINES[i].name); carry = (int)lroundf(g.rep - m); selQuest = -1; sc = SC_RESULT; snd_play(d.score >= 70 ? S_BELL : S_COIN, .9f, 1); save(); }
         // In the roundhouse, the chosen engine rolls out and the last one goes home first.
         int wantOut = (sc == SC_ISLAND && tab == T_ENGINES) || sc == SC_CARE ? selEng : -1;
         if (wantOut != outSel) { outx -= dt * 1.6f; if (outx <= 0) { outx = 0; outSel = wantOut; turnA = 1.95f; } } else if (outSel >= 0 && outx < 1) outx = fminf(1, outx + dt * .8f); else turnA += dt * .22f;
@@ -640,7 +640,6 @@ static bool frame(void) { // false when it is time to leave
             case SC_DRIVE: draw_scene(t, cab_scene, RGB(scene_sky(d.q.weather)), iod * (eye ? 1 : -1), !eye); top_drive(); break;
             case SC_RESULT: top_result(); break;
             case SC_REPORT: top_report(); break;
-            case SC_OVER: rect(0, 0, 400, 240, RGB(INK)); text(TITLE, 200, 80, CENTER, RGB(CREAM), "Time for a fresh start"); text(BODY, 200, 120, CENTER, RGB(PAPER), "The money ran out, but the engines believe in you!"); break;
             }
         }
         frame_end();
