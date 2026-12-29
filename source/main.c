@@ -275,8 +275,7 @@ static void top_drive(void) {
     if (fabsf(look) < .03f && back < .03f) {
         static const char *const NAME[3] = {"mph", "steam", "water"}; int val[3] = {(int)(fabsf(d.v) * MPH + .5f), (int)d.pressure, (int)(d.water * 100)};
         for (int i = 0; i < 3; i++) { float x = cab_spot[i][0], y = cab_spot[i][1]; text(SMALL, x, y - 15, CENTER, RGB(MUTE), "%s", NAME[i]); text(SMALL, x, y + (i ? 7 : 9), CENTER, RGB(INK), i == 2 ? "%d%%" : "%d", val[i]); }
-        float x = cab_spot[SPOT_TIME][0], y = cab_spot[SPOT_TIME][1]; int left = (int)(d.par - d.time); text(SMALL, x, y - 21, CENTER, RGB(PAPER), "Time"); text(BODY, x, y - 9, CENTER, left < 0 ? RGB(0xFF9080) : RGB(CREAM), "%s%d:%02d", left < 0 ? "-" : "", abs(left) / 60, abs(left) % 60); text(SMALL, x, y + 9, CENTER, RGB(PAPER), left < 0 ? "late" : "in hand");
-        bool low = d.fire < .35f; x = cab_spot[SPOT_FIRE][0]; y = cab_spot[SPOT_FIRE][1] + 12; const char *s = low ? "needs coal" : "fire"; float w = text_width(SMALL, s); rrect(x - w / 2 - 5, y, w + 10, 13, 6, RGBA(DARK, 190)); text(SMALL, x, y, CENTER, low && (frame_no / 20) % 2 ? RGB(0xFF9080) : RGB(PAPER), "%s", s);
+        bool low = d.fire < .35f; float x = cab_spot[SPOT_FIRE][0], y = cab_spot[SPOT_FIRE][1] + 12; const char *s = low ? "needs coal" : "fire"; float w = text_width(SMALL, s); rrect(x - w / 2 - 5, y, w + 10, 13, 6, RGBA(DARK, 190)); text(SMALL, x, y, CENTER, low && (frame_no / 20) % 2 ? RGB(0xFF9080) : RGB(PAPER), "%s", s);
     }
     mark_label(a, sizeof a);
     if (a[0]) { float w = text_width(BODY, a), x = 200; rrect(x - w / 2 - 10, 20, w + 20, 20, 8, RGBA(INK, 200)); bool red = !d.shunt && d.next >= 0 && d.mark[d.next].type == M_SIGNAL && !d.mark[d.next].clear && d.boarding < 0; text(BODY, x, 20, CENTER, red ? RGB(0xFF9080) : RGB(CREAM), "%s", a); }

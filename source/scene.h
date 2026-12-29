@@ -20,7 +20,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
 int scene_round(Vert *out, int max, const Game *g, int sel, float outx, float turn, float t, Camera *cam);
 uint32_t scene_sky(int weather);
 // Where the parts of the cab that carry lettering are on the screen, after scene_build.
-enum { SPOT_SPEED, SPOT_STEAM, SPOT_WATER, SPOT_TIME, SPOT_FIRE, N_SPOTS };
+enum { SPOT_SPEED, SPOT_STEAM, SPOT_WATER, SPOT_FIRE, N_SPOTS };
 extern float cab_spot[N_SPOTS][2];
 // Sorts the triangles just built into batches. Fills idx with n vertex numbers and returns how many batches there are.
 #define MAX_BATCHES 160

@@ -707,6 +707,21 @@ static void sheet(const Fr *f, float x, const float q[4][2], int mat, uint32_t c
     if (N + 6 > MAXN) return;
     uint32_t col = lit(c, n); static const uint8_t I[6] = {0, 1, 2, 0, 2, 3}; MT = mat; for (int i = 0; i < 6; i++) put(p[I[i]], col, 255, q[I[i]][0] * .8f, -q[I[i]][1] * .8f); MT = PLAIN;
 }
+// The cab clock. We are due when the minute hand reaches twelve; the slice is the time in hand, green, or red once we are late.
+#define CLOCK_RATE 3 // clock minutes to a minute of driving, so the hand is seen to move
+static void clock_face(const Fr *f, float x, float l, float h, float r, const Drive *d, const CabDef *c) {
+    float left = (d->par - d->time) / 60 * CLOCK_RATE; if (left > 59) left = 59; if (left < -59) left = -59;
+    float hour = 8 + d->q.seed % 4 - left / 60, tick = floorf(d->time) * .104720f; const float TAU = 6.28319f, UP = 1.57080f;
+    ON(GLOSS, 1, for (int k = -1; k <= 1; k += 2) { ball(f, x - .03f, l + k * r * .62f, h + r * 1.17f, .03f, .034f, .026f, c->metal); box(f, x - .045f, x, l + k * r * .72f - .014f, l + k * r * .72f + .014f, h - r * 1.32f, h - r * .85f, c->metal); } box(f, x - .035f, x - .025f, l - .006f, l + .006f, h + r, h + r * 1.42f, c->metal)); // two bells, a striker and feet
+    float ring[20][2]; for (int i = 0; i < 20; i++) { ring[i][0] = cosf(i * .314159f) * r; ring[i][1] = sinf(i * .314159f) * r; } hoop(f, x - .02f, l, h, (const float (*)[2])ring, 20, r * .2f, c->metal);
+    float X0 = x - .022f; EVEN = true; for (int i = 0; i < 20; i++) { const float *a = ring[i], *b = ring[(i + 1) % 20]; tri(at(f, X0, l, h), at(f, X0, l + a[0], h + a[1]), at(f, X0, l + b[0], h + b[1]), 0xF6ECD2); }
+    int n = 1 + (int)(fabsf(left) / 5); float step = left / 60 * TAU / n; uint32_t col = left < 0 ? 0xE0604C : left < CLOCK_RATE ? 0xF0B040 : 0x86C07A;
+    for (int i = 0; i < n; i++) { float a = UP + step * i, b = a + step; tri(at(f, X0 - .003f, l, h), at(f, X0 - .003f, l + cosf(a) * r * .8f, h + sinf(a) * r * .8f), at(f, X0 - .003f, l + cosf(b) * r * .8f, h + sinf(b) * r * .8f), col); }
+    #define HAND(a, r0, r1, w, d, c) MARK(a, r0, r1, w, (.022f + d), c)
+    for (int i = 0; i < 12; i++) HAND(UP - i * TAU / 12, i % 3 ? .82f : .7f, .94f, i ? i % 3 ? .02f : .035f : .06f, .006f, i ? 0x17323B : 0xD8412F);
+    HAND(UP - hour * TAU / 12, -.12f, .48f, .06f, .009f, 0x17323B); HAND(UP + left / 60 * TAU, -.16f, .8f, .042f, .012f, 0x17323B); HAND(UP - tick, -.22f, .84f, .016f, .015f, 0xC8321F);
+    disc(f, X0 - .017f, l, h, r * .1f, c->metal); EVEN = false;
+}
 static void cab_view(const Fr *f, const Drive *d, float t) {
     const CabDef *c = &CABS[d->engine]; const float X = .3f, W = 1.28f, H = 3.42f, base = 2.3f, wh = 2.97f; uint32_t body = d->paint[0], trim = d->paint[1]; float full = LIT;
     // Soft light inside, coming over our shoulder, as bright as the day outside.
@@ -738,12 +753,12 @@ static void cab_view(const Fr *f, const Drive *d, float t) {
     // The back of the boiler, then the desk with its dials.
     ON(METAL, .9f, barrel(f, .15f, X, 0, 1.95f, .69f, .5f, 2.64f, 14, 1, 0x4A4642)); for (int i = 0; i < 14; i++) { float a = .5f + i * .15286f, b = a + .15286f; tri(at(f, .15f, 0, 1.95f), at(f, .15f, cosf(a) * .69f, 1.95f + sinf(a) * .69f), at(f, .15f, cosf(b) * .69f, 1.95f + sinf(b) * .69f), 0x54504B); }
     const float D0 = .06f, top = 2.525f; ON(c->deskmat, .9f, box(f, D0, X, -W, W, 1.6f, top, c->desk)); ON(GLOSS, 1, box(f, D0 - .02f, D0 + .03f, -W, W, top, top + .025f, c->metal));
-    float px = D0 - .004f, mph = fabsf(d->v) * MPH; static const float L[N_SPOTS] = {-.35f, -.79f, .09f, -1.145f, .53f}; const float hy = 2.325f;
+    float px = D0 - .004f, mph = fabsf(d->v) * MPH; static const float L[N_SPOTS] = {-.35f, -.79f, .09f, .53f}; const float hy = 2.325f;
     dial(f, px, L[SPOT_SPEED], hy, .165f, mph / 80, d->limit / 80.f, c->metal); dial(f, px, L[SPOT_STEAM], hy, .148f, d->pressure / 225, .95f, c->metal); dial(f, px, L[SPOT_WATER], hy, .148f, d->water, 2, c->metal);
     // The fire shows through a little round door: brighter when it burns well.
     float glow = d->fire > 1 ? 1 : d->fire, flick = .9f + .1f * sinf(t * 11) * sinf(t * 7.3f); float ring[20][2]; for (int i = 0; i < 20; i++) { ring[i][0] = cosf(i * .314159f) * .085f; ring[i][1] = sinf(i * .314159f) * .085f; } float fl = L[SPOT_FIRE], fh = hy + .04f;
     hoop(f, px, fl, fh, (const float (*)[2])ring, 20, .03f, 0x5A5450); EVEN = true; uint32_t hot = mix(0x2A1410, 0xFFB040, glow * flick), edge = mix(0x1A0E0C, 0xE0501C, glow); for (int i = 0; i < 20; i++) { const float *a = ring[i], *b = ring[(i + 1) % 20]; if (N + 3 > MAXN) break; put(at(f, px - .002f, fl, fh - .02f), hot, 255, 0, 0); put(at(f, px - .002f, fl + a[0], fh + a[1]), edge, 255, 0, 0); put(at(f, px - .002f, fl + b[0], fh + b[1]), edge, 255, 0, 0); } EVEN = false;
-    ON(GLOSS, 1, box(f, px - .012f, px, L[SPOT_TIME] - .13f, L[SPOT_TIME] + .15f, hy - .115f, hy + .19f, c->metal)); box(f, px - .016f, px, L[SPOT_TIME] - .115f, L[SPOT_TIME] + .135f, hy - .1f, hy + .175f, 0x1C2B30); // time plate
+    clock_face(f, px, -1.105f, hy + .05f, .122f, d, c);
     { // the regulator, which follows the slider
         float a = 1.9f - d->regulator * .6f, l = .33f, h = 2.2f, ca = cosf(a), sa = sinf(a), w = .013f, n = .17f; float x = px - .05f; ON(GLOSS, 1, quad(at(f, x, l - sa * w, h + ca * w), at(f, x, l + sa * w, h - ca * w), at(f, x, l + ca * n + sa * w, h + sa * n - ca * w), at(f, x, l + ca * n - sa * w, h + sa * n + ca * w), 0xC9CED2)); disc(f, x - .006f, l, h, .03f, c->metal); disc(f, x - .008f, l + ca * n, h + sa * n, .024f, 0xD0301F);
     }
@@ -751,7 +766,7 @@ static void cab_view(const Fr *f, const Drive *d, float t) {
     if (c->extra & X_BOARDS) for (int i = -1; i <= 1; i++) box(f, X - .03f, X, i * 1.22f - .035f, i * 1.22f + .035f, top, H, shade(c->wall, .75f));
     if (c->extra & X_CORD) { float pull = d->whistle ? .09f : 0, l = -1.0f, sw = .012f * sinf(t * 2.3f); box(f, X - .16f, X - .155f, l + sw - .004f, l + sw + .004f, 3.2f - pull, H + .12f, 0xD8CDB0); ball(f, X - .157f, l + sw, 3.18f - pull, .018f, .018f, .03f, 0xB03A2E); }
     if (c->extra & X_FLOWERS) { float l = 1.12f, h = top + .025f; post(f, X - .12f, l, h, h + .09f, .035f, .045f, 0x3A6CA0); for (int i = 0; i < 4; i++) { float a = i * 1.7f; ball(f, X - .12f + cosf(a) * .03f, l + sinf(a) * .045f, h + .15f + (i & 1) * .03f, .024f, .024f, .02f, i & 1 ? 0xF2C230 : 0xF4F0E6); box(f, X - .122f, X - .118f, l + sinf(a) * .03f - .003f, l + sinf(a) * .03f + .003f, h + .08f, h + .15f, 0x4A8A48); } }
-    for (int i = 0; i < N_SPOTS; i++) spot(i, at(f, px, L[i], i == SPOT_TIME ? hy + .037f : hy));
+    for (int i = 0; i < N_SPOTS; i++) spot(i, at(f, px, L[i], hy));
     LIT = full; SUN = sun; memcpy(SUNC, keep[0], sizeof SUNC); memcpy(SKYC, keep[1], sizeof SKYC); memcpy(GNDC, keep[2], sizeof GNDC);
 }
 int scene_build(Vert *out, int max, const Drive *d, float look, float back, float pan, float t, Camera *cam) {

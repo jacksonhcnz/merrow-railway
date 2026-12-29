@@ -19,7 +19,8 @@ helper who looks after the coal and water for you.
 
 ## In the cab
 Every engine has its own cab, with its own windows, dials and fittings. The needles, the regulator handle and the
-glow of the fire all follow what the engine is doing.
+glow of the fire all follow what the engine is doing. You are due when the clock strikes the hour: the green slice is
+the time in hand. It turns amber for the last minute, and red if you are late.
 
 | Control | Action |
 |---|---|
