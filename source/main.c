@@ -270,17 +270,16 @@ static void top_drive(void) {
         if (d.msgT > 0) { w = text_width(BODY, d.msg); rrect(190 - w / 2, 210, w + 20, 21, 8, RGBA(CREAM, 240)); text(BODY, 200, 210, CENTER, RGB(INK), "%s", d.msg); }
         return;
     }
-    float al = fabsf(look), cx = -look * 420; char a[56];
-    if (al < .98f) { image(IMG_CAB, cx, 0, 1, 1); }
-    if (al > .02f) { float o = (1 - al) * 110; if ((look > 0) != (back > .5f)) image(IMG_SIDE, -o, 0, 1, 1); else image(IMG_SIDE, 304 + o, 0, -1, 1); }
-    char v1[12], v2[12], v3[12]; snprintf(v1, 12, "%d", (int)(fabsf(d.v) * MPH + .5f)); snprintf(v2, 12, "%d", (int)d.pressure); snprintf(v3, 12, "%d%%", (int)(d.water * 100));
-    if (al < .98f) {
-        gauge(cx + 200, 207, 29, fabsf(d.v) * MPH / 80, d.limit / 80.0f, "mph", v1); gauge(cx + 118, 209, 26, d.pressure / 225, .95f, "steam", v2); gauge(cx + 282, 209, 26, d.water, 2, "water", v3);
-        roundel(cx + 244, 192, 11, d.shunt ? 15 : d.limit);
-        text(SMALL, cx + 42, 186, CENTER, RGB(PAPER), "Time"); int left = (int)(d.par - d.time); text(BODY, cx + 42, 199, CENTER, left < 0 ? RGB(0xFF9080) : RGB(CREAM), "%s%d:%02d", left < 0 ? "-" : "", abs(left) / 60, abs(left) % 60); text(SMALL, cx + 42, 219, CENTER, RGB(MUTE), left < 0 ? "late" : "in hand");
-        text(SMALL, cx + 358, 186, CENTER, RGB(PAPER), "Fire"); rrect(cx + 334, 204, 48, 10, 5, RGB(DARK)); if (d.fire > .05f) rrect(cx + 334, 204, fmaxf(10, 48 * d.fire), 10, 5, d.fire > .35f ? RGB(0xF08A2B) : RGB(RED)); text(SMALL, cx + 358, 217, CENTER, d.fire < .35f && (frame_no / 20) % 2 ? RGB(0xFF9080) : RGB(MUTE), d.fire < .35f ? "needs coal" : "burning well");
+    // The cab, its dials and its fire are part of the 3D view. Only the lettering is added here, and only while we face the desk.
+    char a[56];
+    if (fabsf(look) < .03f && back < .03f) {
+        #define AT(i) cab_spot[i][0], cab_spot[i][1]
+        static const char *const NAME[3] = {"mph", "steam", "water"}; int val[3] = {(int)(fabsf(d.v) * MPH + .5f), (int)d.pressure, (int)(d.water * 100)};
+        for (int i = 0; i < 3; i++) { float x = cab_spot[i][0], y = cab_spot[i][1]; text(SMALL, x, y - 15, CENTER, RGB(MUTE), "%s", NAME[i]); text(SMALL, x, y + (i ? 7 : 9), CENTER, RGB(INK), i == 2 ? "%d%%" : "%d", val[i]); }
+        roundel(AT(SPOT_LIMIT), 11, d.shunt ? 15 : d.limit);
+        float x = cab_spot[SPOT_TIME][0], y = cab_spot[SPOT_TIME][1]; int left = (int)(d.par - d.time); text(SMALL, x, y - 21, CENTER, RGB(PAPER), "Time"); text(BODY, x, y - 9, CENTER, left < 0 ? RGB(0xFF9080) : RGB(CREAM), "%s%d:%02d", left < 0 ? "-" : "", abs(left) / 60, abs(left) % 60); text(SMALL, x, y + 9, CENTER, RGB(PAPER), left < 0 ? "late" : "in hand");
+        bool low = d.fire < .35f; x = cab_spot[SPOT_FIRE][0]; y = cab_spot[SPOT_FIRE][1] + 12; const char *s = low ? "needs coal" : "fire"; float w = text_width(SMALL, s); rrect(x - w / 2 - 5, y, w + 10, 13, 6, RGBA(DARK, 190)); text(SMALL, x, y, CENTER, low && (frame_no / 20) % 2 ? RGB(0xFF9080) : RGB(PAPER), "%s", s);
     }
-    if (al > .02f) { float x = (look > 0) != (back > .5f) ? 366 : 34, y = 206 + (1 - al) * 80; gauge(x, y, 25, fabsf(d.v) * MPH / 80, d.limit / 80.0f, "mph", v1); }
     mark_label(a, sizeof a);
     if (a[0]) { float w = text_width(BODY, a), x = 200; rrect(x - w / 2 - 10, 20, w + 20, 20, 8, RGBA(INK, 200)); bool red = !d.shunt && d.next >= 0 && d.mark[d.next].type == M_SIGNAL && !d.mark[d.next].clear && d.boarding < 0; text(BODY, x, 20, CENTER, red ? RGB(0xFF9080) : RGB(CREAM), "%s", a); }
     if (d.msgT > 0) { float w = text_width(BODY, d.msg); rrect(200 - w / 2 - 10, 138, w + 20, 21, 8, RGBA(CREAM, 240)); text(BODY, 200, 138, CENTER, RGB(INK), "%s", d.msg); }

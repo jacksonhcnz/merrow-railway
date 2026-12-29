@@ -58,25 +58,6 @@ for a in range(4):
     dr.polygon([p, q(.78), (cx, cy)], fill=(250, 240, 214)); dr.polygon([p, q(-.78), (cx, cy)], fill=(216, 65, 47))
 im.resize((W, H), Image.LANCZOS).save("gfx/map.png")
 
-# ---- cab interior: a window in a painted steel sheet, with a space for the dials
-def cab_front():
-    k = 3; im = Image.new("RGBA", (400 * k, 240 * k), (34, 62, 66, 255)); d = ImageDraw.Draw(im); R = lambda *a: [v * k for v in a]
-    for x in range(400): d.line(R(x, 0, x, 240), fill=(34 - abs(x - 200) // 22, 64 - abs(x - 200) // 14, 68 - abs(x - 200) // 14, 255), width=k + 1)
-    d.rectangle(R(0, 176, 400, 240), fill=(50, 38, 32, 255)); d.rectangle(R(0, 176, 400, 179), fill=(196, 148, 66, 255)); d.rectangle(R(0, 179, 400, 181), fill=(110, 78, 34, 255))
-    for x in range(8, 400, 16): d.ellipse(R(x - 1.6, 168, x + 1.6, 171.2), fill=(88, 116, 116, 255)); d.ellipse(R(x - 1.6, 5, x + 1.6, 8.2), fill=(88, 116, 116, 255))
-    for a, b in ((16, 196), (204, 384)):
-        d.rounded_rectangle(R(a - 5, 11, b + 5, 165), 24 * k, fill=(128, 92, 40, 255)); d.rounded_rectangle(R(a - 4, 11, b + 4, 163), 23 * k, fill=(214, 168, 82, 255))
-        d.rounded_rectangle(R(a, 15, b, 160), 19 * k, fill=(0, 0, 0, 0))
-    d.rectangle(R(196.5, 40, 203.5, 135), fill=(190, 142, 62, 255)); d.rectangle(R(198, 40, 200, 135), fill=(240, 206, 128, 255))
-    im = im.resize((400, 240), Image.LANCZOS); im.save("gfx/cab_front.png")
-def cab_side():
-    k = 3; im = Image.new("RGBA", (96 * k, 240 * k), (0, 0, 0, 0)); d = ImageDraw.Draw(im); R = lambda *a: [v * k for v in a]
-    d.polygon(R(0, 0, 58, 0, 50, 60, 50, 240, 0, 240), fill=(34, 60, 64, 255)); d.line(R(58, 0, 50, 60, 50, 240), fill=(214, 168, 82, 255), width=4 * k)
-    for y in range(10, 240, 18): d.ellipse(R(36, y, 40, y + 4), fill=(88, 116, 116, 255))
-    d.rounded_rectangle(R(66, 70, 72, 226), 3 * k, fill=(214, 168, 82, 255)); d.rectangle(R(68, 72, 69.5, 224), fill=(250, 222, 150, 255))
-    for y in (84, 212): d.rectangle(R(50, y, 68, y + 4), fill=(170, 126, 54, 255))
-    im = im.resize((96, 240), Image.LANCZOS); im.save("gfx/cab_side.png")
-cab_front(); cab_side()
 
 # ---- title poster and icon: a small tank engine crossing a headland at sunrise
 def poster(w, h, k=3):

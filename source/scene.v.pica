@@ -1,10 +1,12 @@
-; Vertex colour only: position is camera-relative, colour arrives as bytes.
+; Lit colour and one picture: position is camera-relative, colour arrives as bytes, u and v as 1/512ths.
 .fvec projection[4]
-.constf k(0.0, 1.0, 0.00392156862, 0.0)
+.constf k(0.0, 1.0, 0.00392156862, 0.001953125)
 .out outpos position
 .out outclr color
+.out outtex texcoord0
 .alias inpos v0
 .alias inclr v1
+.alias inuv v2
 .proc main
 	mov r0.xyz, inpos
 	mov r0.w, k.yyyy
@@ -14,5 +16,9 @@
 	dp4 outpos.w, projection[3], r0
 	mul r1, k.zzzz, inclr
 	mov outclr, r1
+	mul r2, k.wwww, inuv
+	mov outtex.x, r2.x
+	add outtex.y, k.yyyy, -r2.yyyy ; pictures are stored bottom row first
+	mov outtex.zw, k.xxxx
 	end
 .end

@@ -6,14 +6,25 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <tex3ds.h>
 #include "scene_shbin.h"
 static C3D_RenderTarget *screens[3];
 static C2D_SpriteSheet sheet; static C2D_Font fonts[3]; static C2D_TextBuf tbuf;
 static DVLB_s *dvlb; static shaderProgram_s prog; static int uProj;
-static Vert *vb[2]; static int vbi, nverts; static Camera cam;
+static C3D_Tex surf[N_SURF]; static Tex3DS_Texture surf_info[N_SURF];
+static Vert *vb[2]; static u16 *ib[2]; static Batch batch[MAX_BATCHES]; static int vbi, nverts, nbatch; static Camera cam;
 
 // 2D is painted strictly in order, so it neither needs nor trusts the depth buffer.
-static void begin2d(void) { C2D_Prepare(); C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR); }
+static void begin2d(void) { C2D_Prepare(); C3D_AlphaTest(false, GPU_ALWAYS, 0); C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR); }
+static bool load_surfaces(void) {
+    static const char *name[N_SURF] = SURF_NAMES;
+    for (int i = 0; i < N_SURF; i++) {
+        char path[48]; snprintf(path, sizeof path, "romfs:/gfx/surface/%s.t3x", name[i]); FILE *f = fopen(path, "rb"); if (!f) return false;
+        surf_info[i] = Tex3DS_TextureImportStdio(f, &surf[i], NULL, false); fclose(f); if (!surf_info[i]) return false;
+        C3D_TexSetFilter(&surf[i], GPU_LINEAR, GPU_LINEAR); C3D_TexSetFilterMipmap(&surf[i], GPU_LINEAR); C3D_TexSetWrap(&surf[i], i >= LEAF ? GPU_CLAMP_TO_EDGE : GPU_REPEAT, i >= LEAF || i == GLOSS ? GPU_CLAMP_TO_EDGE : GPU_REPEAT);
+    }
+    return true;
+}
 static bool gfx_init(void) {
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE * 2); C2D_Init(8192); begin2d();
     // The cab view needs more depth precision than citro2d's own targets give.
@@ -27,18 +38,19 @@ static bool gfx_init(void) {
     tbuf = C2D_TextBufNew(6000);
     dvlb = DVLB_ParseFile((u32 *)scene_shbin, scene_shbin_size); shaderProgramInit(&prog); shaderProgramSetVsh(&prog, &dvlb->DVLE[0]);
     uProj = shaderInstanceGetUniformLocation(prog.vertexShader, "projection");
-    for (int i = 0; i < 2; i++) vb[i] = linearAlloc(MAX_VERTS * sizeof(Vert));
-    return screens[ON_TOP] && screens[ON_TOP_RIGHT_EYE] && screens[ON_BOTTOM] && sheet && fonts[0] && fonts[1] && fonts[2] && tbuf && vb[0] && vb[1];
+    for (int i = 0; i < 2; i++) { vb[i] = linearAlloc(MAX_VERTS * sizeof(Vert)); ib[i] = linearAlloc(MAX_VERTS * sizeof(u16)); }
+    return load_surfaces() && ib[0] && ib[1] && screens[ON_TOP] && screens[ON_TOP_RIGHT_EYE] && screens[ON_BOTTOM] && sheet && fonts[0] && fonts[1] && fonts[2] && tbuf && vb[0] && vb[1];
 }
 static void gfx_exit(void) {
-    for (int i = 0; i < 2; i++) linearFree(vb[i]);
+    for (int i = 0; i < 2; i++) { linearFree(vb[i]); linearFree(ib[i]); }
+    for (int i = 0; i < N_SURF; i++) { C3D_TexDelete(&surf[i]); Tex3DS_TextureFree(surf_info[i]); }
     shaderProgramFree(&prog); DVLB_Free(dvlb); C2D_TextBufDelete(tbuf);
     for (int i = 0; i < 3; i++) C2D_FontFree(fonts[i]);
     C2D_SpriteSheetFree(sheet); C2D_Fini(); C3D_Fini();
 }
 void draw_scene(Target t, SceneFn *fn, u32 haze, float iod, bool build) {
     (void)haze;
-    if (build) { vbi ^= 1; nverts = fn(vb[vbi], MAX_VERTS, &cam); GSPGPU_FlushDataCache(vb[vbi], nverts * sizeof(Vert)); }
+    if (build) { vbi ^= 1; nverts = fn(vb[vbi], MAX_VERTS, &cam); nbatch = scene_batches(nverts, cam.sky, ib[vbi], batch); GSPGPU_FlushDataCache(vb[vbi], nverts * sizeof(Vert)); GSPGPU_FlushDataCache(ib[vbi], nverts * sizeof(u16)); }
     C2D_Flush(); C3D_FrameDrawOn(screens[t]);
     C3D_Mtx p, v, m;
     // Our world is x right, y up, z forward: a left-handed view.
@@ -48,15 +60,27 @@ void draw_scene(Target t, SceneFn *fn, u32 haze, float iod, bool build) {
     v.r[0] = FVec4_New(c, 0, -s, 0); v.r[1] = FVec4_New(-sp * s, cp, -sp * c, 0); v.r[2] = FVec4_New(cp * s, sp, cp * c, 0);
     Mtx_Multiply(&m, &p, &v);
     C3D_BindProgram(&prog); C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, uProj, &m);
-    C3D_AttrInfo *a = C3D_GetAttrInfo(); AttrInfo_Init(a); AttrInfo_AddLoader(a, 0, GPU_FLOAT, 3); AttrInfo_AddLoader(a, 1, GPU_UNSIGNED_BYTE, 4);
-    C3D_BufInfo *b = C3D_GetBufInfo(); BufInfo_Init(b); BufInfo_Add(b, vb[vbi], sizeof(Vert), 2, 0x10);
-    C3D_TexEnv *e = C3D_GetTexEnv(0); C3D_TexEnvInit(e); C3D_TexEnvSrc(e, C3D_Both, GPU_PRIMARY_COLOR, 0, 0); C3D_TexEnvFunc(e, C3D_Both, GPU_REPLACE);
+    C3D_AttrInfo *a = C3D_GetAttrInfo(); AttrInfo_Init(a); AttrInfo_AddLoader(a, 0, GPU_FLOAT, 3); AttrInfo_AddLoader(a, 1, GPU_UNSIGNED_BYTE, 4); AttrInfo_AddLoader(a, 2, GPU_SHORT, 2);
+    C3D_BufInfo *b = C3D_GetBufInfo(); BufInfo_Init(b); BufInfo_Add(b, vb[vbi], sizeof(Vert), 3, 0x210);
+    C3D_TexEnv *e = C3D_GetTexEnv(0); C3D_TexEnvInit(e); C3D_TexEnvSrc(e, C3D_Both, GPU_PRIMARY_COLOR, GPU_TEXTURE0, 0); C3D_TexEnvFunc(e, C3D_Both, GPU_MODULATE); C3D_TexEnvScale(e, C3D_RGB, GPU_TEVSCALE_2); // mid grey changes nothing
     for (int i = 1; i < 6; i++) C3D_TexEnvInit(C3D_GetTexEnv(i));
     C3D_CullFace(GPU_CULL_NONE);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
-    int sky = cam.sky; // the backdrop is painted first and ignores depth
-    C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR); C3D_DrawArrays(GPU_TRIANGLES, 0, sky);
-    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL); C3D_DrawArrays(GPU_TRIANGLES, sky, nverts - sky);
+    int was = -1;
+    for (int i = 0; i < nbatch; i++) {
+        const Batch *q = &batch[i]; C3D_TexBind(0, &surf[q->surf]);
+        if (q->blend != was) {
+            was = q->blend; C3D_AlphaTest(was == B_CUTOUT, GPU_GREATER, 96);
+            if (was == B_SKY) C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR); else C3D_DepthTest(true, GPU_GREATER, was == B_CLEAR ? GPU_WRITE_COLOR : GPU_WRITE_ALL);
+            if (was == B_SKY || was == B_CLEAR) C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA); else C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+            e = C3D_GetTexEnv(1); C3D_TexEnvInit(e);
+            if (was == B_GLOSS) { // white light on top of the paint: the picture's alpha times the corner's alpha
+                C3D_TexEnvSrc(e, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PREVIOUS); C3D_TexEnvOpRgb(e, GPU_TEVOP_RGB_SRC_ALPHA, GPU_TEVOP_RGB_SRC_ALPHA, GPU_TEVOP_RGB_SRC_COLOR); C3D_TexEnvFunc(e, C3D_RGB, GPU_MULTIPLY_ADD);
+            }
+        }
+        C3D_DrawElements(GPU_TRIANGLES, q->count, C3D_UNSIGNED_SHORT, ib[vbi] + q->first);
+    }
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
     begin2d();
     C2D_SceneBegin(screens[t]);
 }

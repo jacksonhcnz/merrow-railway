@@ -18,6 +18,9 @@ The gear opens the options: music, sounds, and a
 helper who looks after the coal and water for you.
 
 ## In the cab
+Every engine has its own cab, with its own windows, dials and fittings. The needles, the regulator handle and the
+glow of the fire all follow what the engine is doing.
+
 | Control | Action |
 |---|---|
 | Touch levers | Regulator, brake, reverser |
@@ -75,14 +78,15 @@ On the island: L / R change tab, X changes speed, START saves and returns to the
 `./build-web.sh` makes the browser version in `build/web` (serve that folder over HTTP).
 Browser saves and 3DS saves are not interchangeable.
 `./test.sh` runs the rules, driving and scene tests on your computer (needs only gcc).
-`python3 tools/gen_assets.py` redraws the art and tune (needs numpy and Pillow).
+`python3 tools/gen_assets.py` redraws the art and tune, and `python3 tools/make_detail.py` the surfaces for the
+3D views in `gfx/surface` (both need numpy and Pillow).
 
 ## Code
 | File | What it holds |
 |---|---|
 | `source/core.c` | Lines, engines, track, jobs, milestones, weekly report |
 | `source/drive.c` | Engine physics, signals, stations, shunting, scoring |
-| `source/scene.c` | The 3D view, built as triangles |
+| `source/scene.c` | The 3D views: light, surfaces, scenery, engines and cabs, built as triangles |
 | `source/ui.c`, `source/synth.c` | Shared widgets and sound effects |
 | `source/platform.c` | 3DS graphics, touch, sound and storage |
 | `web/` | The same layer for browsers, and the page |

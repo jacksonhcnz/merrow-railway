@@ -10,7 +10,8 @@ static Vert *vb; static int nverts; static Camera cam; bool snd_ok;
 EM_JS(void, js_init, (void), { MR.init(Module, HEAPU8); });
 EM_JS(void, js_target, (int t, u32 c), { MR.target(t, c >>> 0); });
 EM_JS(void, js_clear_top, (void), { MR.clearTop(); });
-EM_JS(void, js_scene, (int ptr, int n, int sky, int mtx, u32 clear), { MR.scene(HEAPU8.subarray(ptr, ptr + n * 16), n, sky, HEAPF32.slice(mtx >> 2, (mtx >> 2) + 16), clear >>> 0); });
+static uint16_t *ib; static Batch batch[MAX_BATCHES];
+EM_JS(void, js_scene, (int ptr, int n, int ip, int bp, int nb, int mtx, u32 clear), { MR.scene(HEAPU8.subarray(ptr, ptr + n * 20), HEAPU16.subarray(ip >> 1, (ip >> 1) + n), HEAP32.subarray(bp >> 2, (bp >> 2) + nb * 3), HEAPF32.slice(mtx >> 2, (mtx >> 2) + 16), clear >>> 0); });
 EM_JS(void, js_rect, (float x, float y, float w, float h, u32 c), { MR.rect(x, y, w, h, c >>> 0); });
 EM_JS(void, js_rrect, (float x, float y, float w, float h, float r, u32 c), { MR.rrect(x, y, w, h, r, c >>> 0); });
 EM_JS(void, js_circle, (float x, float y, float r, u32 c), { MR.circle(x, y, r, c >>> 0); });
@@ -28,7 +29,7 @@ EM_JS(void, js_snd_add, (int i, int ptr, int n), { MR.sndAdd(i, HEAP16.slice(ptr
 EM_JS(void, js_snd_play, (int i, float v, float r), { MR.sndPlay(i, v, r); });
 EM_JS(void, js_snd_loop, (int which, int on, float v), { MR.sndLoop(which, on, v); });
 
-bool plat_init(void) { vb = malloc(MAX_VERTS * sizeof(Vert)); js_init(); js_store_load(); return vb != NULL; }
+bool plat_init(void) { vb = malloc(MAX_VERTS * sizeof(Vert)); ib = malloc(MAX_VERTS * 2); js_init(); js_store_load(); return vb && ib; }
 void plat_exit(void) {}
 void frame_begin(void) {}
 void frame_end(void) {}
@@ -42,7 +43,7 @@ void draw_scene(Target t, SceneFn *fn, u32 sky, float iod, bool build) {
     float c = cosf(cam.yaw), s = sinf(cam.yaw), cp = cosf(cam.pitch), sp = sinf(cam.pitch), f = 1 / tanf(28 * .0174533f), a = 400 / 240.f, n = .2f, F = 700, q = (F + n) / (F - n), k = -2 * F * n / (F - n);
     float X[3] = {c, 0, -s}, Y[3] = {-sp * s, cp, -sp * c}, Z[3] = {cp * s, sp, cp * c}, m[16] = {0};
     for (int i = 0; i < 3; i++) { m[i * 4] = X[i] * f / a; m[i * 4 + 1] = Y[i] * f; m[i * 4 + 2] = Z[i] * q; m[i * 4 + 3] = Z[i]; }
-    m[14] = k; js_scene((int)vb, nverts, cam.sky, (int)m, sky); js_clear_top();
+    m[14] = k; int nb = scene_batches(nverts, cam.sky, ib, batch); js_scene((int)vb, nverts, (int)ib, (int)batch, nb, (int)m, sky); js_clear_top();
 }
 void rect(float x, float y, float w, float h, u32 c) { js_rect(x, y, w, h, c); }
 void rrect(float x, float y, float w, float h, float r, u32 c) { js_rrect(x, y, w, h, r, c); }

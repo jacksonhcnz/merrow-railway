@@ -49,7 +49,7 @@ GFXBUILD	:=	$(ROMFS)/gfx
 #---------------------------------------------------------------------------------
 ARCH	:=	-march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 
-CFLAGS	:=	-g -Wall -Wno-misleading-indentation -O2 -ffast-math -mword-relocations \
+CFLAGS	:=	-g -Wall -Wno-misleading-indentation -O3 -ffast-math -mword-relocations \
 			-ffunction-sections \
 			$(ARCH)
 
@@ -164,10 +164,18 @@ endif
 .PHONY: all clean
 
 #---------------------------------------------------------------------------------
+SURFACES := $(patsubst gfx/surface/%.png,$(ROMFS)/gfx/surface/%.t3x,$(wildcard gfx/surface/*.png))
 FONTFILES := $(ROMFS)/small.bcfnt $(ROMFS)/body.bcfnt $(ROMFS)/title.bcfnt
 
-all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES) $(FONTFILES)
+all: $(BUILD) $(GFXBUILD) $(DEPSDIR) $(ROMFS_T3XFILES) $(T3XHFILES) $(FONTFILES) $(SURFACES)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+
+$(ROMFS)/gfx/sprites.t3x: $(wildcard gfx/*.png)
+# Surface pictures for the 3D views, with smaller copies for the distance.
+$(ROMFS)/gfx/surface/%.t3x: gfx/surface/%.png
+	@mkdir -p $(dir $@)
+	@echo $(notdir $<)
+	@tex3ds -m triangle -f $(if $(filter gloss shadow puff,$*),la8,auto-etc1) -z auto -o $@ $<
 
 $(ROMFS)/small.bcfnt: fonts/Cabin-SemiBold.ttf
 	@mkbcfnt -s 8 -o $@ $<

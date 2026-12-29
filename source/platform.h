@@ -45,7 +45,7 @@ void image(int id, float x, float y, float sx, float alpha);
 void star(float x, float y, float r, u32 c);
 void roundel(float x, float y, float r, int mph);
 void gauge(float x, float y, float r, float v, float redFrom, const char *label, const char *value);
-enum { IMG_MAP, IMG_TITLE, IMG_CAB, IMG_SIDE };
+enum { IMG_MAP, IMG_TITLE };
 // touch
 typedef struct { bool down, held, up; int x, y, x0, y0; } Touch;
 extern Touch tp; extern u32 kDown, kHeld, kUp; extern float stick_x; // -1..1

@@ -3,8 +3,10 @@ const MR = (() => {
   const $ = id => document.getElementById(id), KEY = 'merrow-railway:';
   const top3 = $('gl'), cv = [$('top'), $('bottom')], cx = cv.map(c => c.getContext('2d')), W = [400, 320];
   const FONTS = [['Cabin MR', 10.667, .965, .25], ['Cabin MR', 14.667, .965, .25], ['Limelight MR', 20, .94, .22]];
-  const NAMES = ['map', 'title', 'cab_front', 'cab_side'];
-  let g, gl, prog, buf, uM, scale = 1, imgs = [], ac, bufs = [], loops = [null, null], gains = [], tune;
+  const NAMES = ['map', 'title'];
+  // In the order of Surf in source/scene.h.
+  const SURFACES = ['plain', 'grass', 'ballast', 'wood', 'brick', 'stone', 'slate', 'metal', 'water', 'grain', 'window', 'gloss', 'leaf', 'pine', 'tuft', 'tyre', 'wheel', 'shadow', 'puff'];
+  let g, gl, prog, buf, ibuf, texs = [], surf = [], uM, uK, scale = 1, imgs = [], ac, bufs = [], loops = [null, null], gains = [], tune;
   const css = c => `rgba(${c & 255},${c >> 8 & 255},${c >> 16 & 255},${(c >>> 24) / 255})`;
 
   function size() {
@@ -16,9 +18,16 @@ const MR = (() => {
     gl = top3.getContext('webgl', { alpha: false, antialias: true }); if (!gl) return;
     const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
     prog = gl.createProgram();
-    gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec4 c;uniform mat4 m;varying vec4 v;void main(){gl_Position=m*vec4(p,1.);v=c;}'));
-    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec4 v;void main(){gl_FragColor=v;}'));
-    gl.bindAttribLocation(prog, 0, 'p'); gl.bindAttribLocation(prog, 1, 'c'); gl.linkProgram(prog); uM = gl.getUniformLocation(prog, 'm'); buf = gl.createBuffer();
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec3 p;attribute vec4 c;attribute vec2 t;uniform mat4 m;varying vec4 v;varying highp vec2 w;void main(){gl_Position=m*vec4(p,1.);v=c;w=t/512.;}'));
+    // k: x adds the shine, y is the least alpha that shows.
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, 'precision mediump float;varying vec4 v;varying highp vec2 w;uniform sampler2D s;uniform vec2 k;void main(){vec4 t=texture2D(s,w);if(t.a<k.y)discard;gl_FragColor=vec4(min(v.rgb*t.rgb*2.,1.)+k.x*t.a*v.a,v.a*t.a);}'));
+    ['p', 'c', 't'].forEach((n, i) => gl.bindAttribLocation(prog, i, n)); gl.linkProgram(prog); uM = gl.getUniformLocation(prog, 'm'); uK = gl.getUniformLocation(prog, 'k'); buf = gl.createBuffer(); ibuf = gl.createBuffer();
+    const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+    texs = surf.map((im, i) => {
+      const t = gl.createTexture(), edge = gl.CLAMP_TO_EDGE; gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, i >= 12 ? edge : gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, i >= 11 ? edge : gl.REPEAT);
+      if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4); return t;
+    });
   }
   top3.addEventListener('webglcontextlost', e => e.preventDefault()); top3.addEventListener('webglcontextrestored', setupGL);
 
@@ -62,12 +71,19 @@ const MR = (() => {
     },
     target(t, c) { g = cx[t]; g.setTransform(scale, 0, 0, scale, 0, 0); g.globalAlpha = 1; g.fillStyle = css(c); g.fillRect(0, 0, W[t], 240); },
     clearTop() { cx[0].clearRect(0, 0, 400, 240); },
-    scene(data, n, sky, m, c) {
+    scene(data, index, batch, m, c) {
       if (!gl || gl.isContextLost()) return;
       gl.viewport(0, 0, top3.width, top3.height); gl.clearColor((c & 255) / 255, (c >> 8 & 255) / 255, (c >> 16 & 255) / 255, 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.useProgram(prog); gl.uniformMatrix4fv(uM, false, m); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW);
-      gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 16, 12);
-      gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST); gl.drawArrays(gl.TRIANGLES, 0, sky); gl.enable(gl.DEPTH_TEST); gl.drawArrays(gl.TRIANGLES, sky, n - sky);
+      gl.useProgram(prog); gl.uniformMatrix4fv(uM, false, m); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STREAM_DRAW);
+      for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 20, 12); gl.vertexAttribPointer(2, 2, gl.SHORT, false, 20, 16);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      for (let i = 0, was = -1; i < batch.length; i += 3) {
+        const kind = batch[i] >> 8 & 255; gl.bindTexture(gl.TEXTURE_2D, texs[batch[i] & 255]);
+        if (kind !== was) { // the kinds are listed in source/scene.h: sky, solid, gloss, cutout, clear
+          was = kind; const see = kind === 0 || kind === 4; see ? gl.enable(gl.BLEND) : gl.disable(gl.BLEND); kind ? gl.enable(gl.DEPTH_TEST) : gl.disable(gl.DEPTH_TEST); gl.depthMask(!see); gl.uniform2f(uK, kind === 2 ? 1 : 0, kind === 3 ? .375 : 0);
+        }
+        gl.drawElements(gl.TRIANGLES, batch[i + 2], gl.UNSIGNED_SHORT, batch[i + 1] * 2);
+      }
     },
     rect(x, y, w, h, c) { g.fillStyle = css(c); g.fillRect(x, y, w, h); },
     rrect(x, y, w, h, r, c) { g.fillStyle = css(c); r = Math.max(0, Math.min(r, w / 2, h / 2)); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.fill(); },
@@ -94,8 +110,8 @@ const MR = (() => {
     },
     async assets() {
       const im = n => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(n)); i.src = n + '.png'; });
-      const [a, b, t] = await Promise.all([Promise.all(NAMES.map(im)), Promise.all(['10px "Cabin MR"', '10px "Limelight MR"'].map(f => document.fonts.load(f))), fetch('tune.wav').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)]);
-      imgs = a; if (t) tune = new Int16Array(t.slice(44));
+      const [a, b, t] = await Promise.all([Promise.all([...NAMES, ...SURFACES.map(n => 'surface/' + n)].map(im)), Promise.all(['10px "Cabin MR"', '10px "Limelight MR"'].map(f => document.fonts.load(f))), fetch('tune.wav').then(r => r.ok ? r.arrayBuffer() : null).catch(() => null)]);
+      imgs = a.slice(0, NAMES.length); surf = a.slice(NAMES.length); if (t) tune = new Int16Array(t.slice(44));
     },
   };
 })();
