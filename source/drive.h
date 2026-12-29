@@ -33,7 +33,7 @@ typedef struct {
     uint32_t paint[3]; int kit; Drift drift[MAX_DRIFTS]; int nd; float stuck, spray;
     bool rescue; Rescue stage; float craneS, site; Stray stray[N_STRAYS]; int cur, load; // load: stray on the hook, or -1
     float hx, hvx, hy, hvy, sway, swayV, reach; // hook across, height, swing, and how far out it is
-    Quest q; int engine; float useful;
+    Quest q; int engine; float useful, rough; // rough: 0 burns cleanly .. 1 badly kept, so it smokes
     Samp samp[MAX_SAMP]; int ns; float len, s, v, acc;
     float pressure, water, fire, shovel, wheel;     // water and fire: 0..1, in the boiler and firebox
     float plume; bool burst, hot; // steam being let off, whether by the safety valve, and a warning given

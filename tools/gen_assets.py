@@ -59,7 +59,7 @@ for a in range(4):
 im.resize((W, H), Image.LANCZOS).save("gfx/map.png")
 
 
-# ---- title poster and icon: a small tank engine crossing a headland at sunrise
+# ---- the icon: a small tank engine crossing a headland at sunrise
 def poster(w, h, k=3):
     im = Image.new("RGB", (w * k, h * k)); d = ImageDraw.Draw(im); R = lambda *a: [v * k for v in a]
     for y in range(h * k):
@@ -87,7 +87,7 @@ def engine(d, R, x, y):
     for g in (24, 38): d.rectangle(R(x + g, y - 36, x + g + 2, y - 14), fill=gold)
     d.rectangle(R(x + 51, y - 52, x + 58, y - 34), fill=dark); d.rectangle(R(x + 49, y - 55, x + 60, y - 51), fill=gold); d.pieslice(R(x + 26, y - 44, x + 38, y - 30), 180, 360, fill=gold)
     for w, r in ((2, 9), (26, 9), (44, 6), (57, 6)): d.ellipse(R(x + w - r, y - 2 * r, x + w + r, y), fill=dark); d.ellipse(R(x + w - r + 2.5, y - 2 * r + 2.5, x + w + r - 2.5, y - 2.5), fill=(200, 62, 50)); d.ellipse(R(x + w - 1.5, y - r - 1.5, x + w + 1.5, y - r + 1.5), fill=gold)
-p = poster(400, 240); p.save("gfx/title.png")
+p = poster(400, 240)
 p.crop((190, 104, 286, 200)).resize((48, 48), Image.LANCZOS).save("icon.png")
 
 # ---- an original tune: a gentle walking waltz for celesta and plucked bass

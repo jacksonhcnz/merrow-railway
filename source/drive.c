@@ -93,6 +93,7 @@ static uint32_t hsh_level(uint32_t x) { x ^= x >> 15; x *= 0x2C1B3C6Du; x ^= x >
 void drive_start(Drive *d, const Game *g, int qi, int e) {
     memset(d, 0, sizeof *d);
     d->q = g->quest[qi]; d->engine = e; d->useful = g->eng[e].useful; d->kit = g->eng[e].kit; for (int i = 0; i < 3; i++) d->paint[i] = engine_paint(g, e, i);
+    { float k = fminf(g->eng[e].cond, fminf(g->care[e].oil, g->care[e].clean)); d->rough = cl((80 - k) / 50, 0, 1); }
     d->reverser = 1; d->pressure = 190; d->water = 0.85f; d->fire = 0.7f; d->boarding = -1; d->brake = 1;
     const Quest *q = &d->q; const LineDef *L = &LINES[q->line];
     uint32_t r = q->seed;
@@ -386,6 +387,7 @@ void drive_step(Drive *d, float dt) {
     if (!d->shunt && fabsf(d->acc) > fragile && sp > 2 && d->roughCd <= 0) { fault(d, F_ROUGH, 4, "Gently! That was a jolt"); d->roughCd = 2; }
     float olds = d->s; d->s += d->v * dt; d->wheel += d->v * dt;
     if (d->s < 15) { d->s = 15; d->v = 0; }
+    if (d->rough > .45f && d->time > 9 && d->time - dt <= 9) say(d, "So smoky! Clean and oil this engine", "");
     d->puffPhase += (fabsf(d->v) * (d->slip ? 3 : 1) + (d->slip ? 3 : 0)) * dt / 1.25f;
     if (d->puffPhase >= 1) { d->puffPhase -= (int)d->puffPhase; d->puffs++; }
     if (d->shunt) step_yard(d, olds); else { if (d->rescue) step_rescue(d); step_marks(d, olds, dt); }

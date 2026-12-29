@@ -646,12 +646,12 @@ static void top_report(void) {
 static const char *const HELP[5][2] = {
     {"Welcome aboard!", "The Merrow Island Railway is yours to manage. Run the lines, look after the track, and send me a good report every Friday.\n\nDame Odette Plume, Director"},
     {"First Rate Engines", "Engines grow less useful as they work. Each engine has its own job. Drive it and score 70 or more: it becomes a First Rate Engine and works at a full 100%. First Rate Engines and finished jobs bring new engines and lines."},
-    {"Running the lines", "Give each engine a line and the work that suits it. Clean, oil and paint them in the roundhouse. In snow fit a plough, in fog a lamp, and brushes for fallen leaves."},
+    {"Running the lines", "Give each engine a line and the work that suits it. Clean and oil them in the roundhouse: a neglected engine smokes. In snow fit a plough, in fog a lamp, and brushes for fallen leaves."},
     {"In the cab", "Open the regulator to go, use the brake to stop. Coal and water come from the tender: fill it at stations. If steam builds too high, let some off. Pull the cord to whistle. Hold L or R to look out, or both to look back."},
     {"Driving well", "Obey the round speed signs and stop at red signals. Whistle at yellow W boards, before each crossing. Stop level with the chequered marker. Be gentle!"},
 };
 static void intro(void) {
-    image(IMG_TITLE, 0, 0, 1, 1); rrect(24, 20, 352, 200, 8, RGBA(CREAM, 246)); text(TITLE, 200, 26, CENTER, RGB(INK), "%s", HELP[introPage % 5][0]); rect(44, 58, 312, 2, RGB(BRASS)); text_wrap(BODY, 44, 68, 312, 21, RGB(INK), HELP[introPage % 5][1]);
+    rrect(24, 20, 352, 200, 8, RGBA(CREAM, 246)); text(TITLE, 200, 26, CENTER, RGB(INK), "%s", HELP[introPage % 5][0]); rect(44, 58, 312, 2, RGB(BRASS)); text_wrap(BODY, 44, 68, 312, 21, RGB(INK), HELP[introPage % 5][1]);
 }
 // ---------------------------------------------------------------- main menu and options
 static void gear(float x, float y, float r, u32 c, u32 hole) {
@@ -707,18 +707,31 @@ static void options(void) {
     text(SMALL, 14, 152, LEFT, RGB(MUTE), "The helper looks after the fire, water, steam and tender.");
     if (button(60, 184, 200, 40, "Done", RGB(RED), true) || kDown & KEY_B) { if (memcmp(&was, &opt, sizeof opt)) write_file(SAVE_DIR "/options.bin", SAVE_DIR "/options.new", &opt, sizeof opt); open = false; sc = optBack; }
 }
+static int showWeather = W_CLEAR, showEngine = 4; // the train behind the title
 static void start_up(void) {
     storage_ready(); options_load(); snd_init(); load_all();
 #ifdef DEVTOOLS // jump straight to a scene described on the SD card
-    { int devKit = 0, devStage = -1, devAll = 0, devStory = 0; FILE *f = fopen(SAVE_DIR "/dev.txt", "r"); int m = -1, a = 0, b = 0, c = 0, w = 0, e = 0; float at = 0, v = 0; if (f) { if (fscanf(f, "%d %d %d %d %d %d %f %f %f", &m, &a, &b, &c, &w, &e, &at, &v, &devIod) < 1) m = -1; char x[16]; while (fscanf(f, "%15s", x) == 1) { if (!strcmp(x, "kit")) devKit = 1; if (!strcmp(x, "lift")) devStage = R_LIFT; if (!strcmp(x, "home")) devStage = R_HOME; if (!strcmp(x, "all")) devAll = 1; if (x[0] == 115) devStory = x[1] - 48; } fclose(f); }
+    { int devCare = 0, devKit = 0, devStage = -1, devAll = 0, devStory = 0; FILE *f = fopen(SAVE_DIR "/dev.txt", "r"); int m = -1, a = 0, b = 0, c = 0, w = 0, e = 0; float at = 0, v = 0; if (f) { if (fscanf(f, "%d %d %d %d %d %d %f %f %f", &m, &a, &b, &c, &w, &e, &at, &v, &devIod) < 1) m = -1; char x[16]; while (fscanf(f, "%15s", x) == 1) { if (!strcmp(x, "kit")) devKit = 1; if (!strcmp(x, "neat")) devCare = 100; if (!strcmp(x, "poor")) devCare = 25; if (!strcmp(x, "lift")) devStage = R_LIFT; if (!strcmp(x, "home")) devStage = R_HOME; if (!strcmp(x, "all")) devAll = 1; if (x[0] == 115) devStory = x[1] - 48; } fclose(f); }
+      if (m == -2) { showWeather = a; showEngine = b; }
       if (m >= 0) { game_new(&g, 5); g.seenIntro = 1; sc = SC_ISLAND; for (int i = 0; i < N_LINES; i++) g.line[i].owned = 1; for (int i = 0; i < N_ENGINES; i++) { g.eng[i].owned = i < (devAll ? 8 : 6); if (i > 1 && i < 6) engine_assign(&g, i, i, i % 3); } g.line[0].sec[1].signal = 1; }
       if (m >= 10) { g.eng[0].firstRate = 1; g.eng[0].useful = 97; g.eng[3].useful = 31; game_tick(&g, 700); tab = m % 5; if (m >= 15) { g.day = 5; g.minute = DAY_END - 5; g.line[0].sec[2].blocked = 1; g.line[0].sec[1].cond = 41; } selLine = a; selEng = b; selQuest = c; }
-      else if (m >= 0) { for (int i = 0; i < 4; i++) g.line[a].sec[i].signal = 1; g.quest[e] = (Quest){.live = 1, .type = m, .line = a, .from = b, .to = c, .weather = w, .seed = 77, .story = devStory, .days = 3}; selQuest = e; if (devKit) g.eng[e].kit = kit_for(w); drive_start(&d, &g, e, e); if (at > 0) d.s = at; if (d.rescue && devStage >= 0) { d.stage = devStage; d.s = devStage == R_LIFT ? d.site - 15 : at; if (devStage == R_HOME) for (int i = 0; i < 2; i++) d.stray[i] = (Stray){.kind = d.stray[i].kind, .on = 1}; for (int i = 0; i < d.nm; i++) if (d.mark[i].type >= M_CRANE) d.mark[i].done = 1; } if (d.shunt) d.points[0] = b; d.v = v; d.time = .01f; d.brake = v > 0 ? 0 : 1; d.regulator = v > 0 ? .5f : 0; for (int i = 0; i < d.nm; i++) if (d.mark[i].s < d.s - 1) d.mark[i].done = 1; sc = SC_DRIVE; } }
+      else if (m >= 0) { for (int i = 0; i < 4; i++) g.line[a].sec[i].signal = 1; g.quest[e] = (Quest){.live = 1, .type = m, .line = a, .from = b, .to = c, .weather = w, .seed = 77, .story = devStory, .days = 3}; selQuest = e; if (devKit) g.eng[e].kit = kit_for(w); if (devCare) { g.care[e].clean = g.care[e].oil = devCare; g.eng[e].cond = 100; } drive_start(&d, &g, e, e); if (at > 0) d.s = at; if (d.rescue && devStage >= 0) { d.stage = devStage; d.s = devStage == R_LIFT ? d.site - 15 : at; if (devStage == R_HOME) for (int i = 0; i < 2; i++) d.stray[i] = (Stray){.kind = d.stray[i].kind, .on = 1}; for (int i = 0; i < d.nm; i++) if (d.mark[i].type >= M_CRANE) d.mark[i].done = 1; } if (d.shunt) d.points[0] = b; d.v = v; d.time = .01f; d.brake = v > 0 ? 0 : 1; d.regulator = v > 0 ? .5f : 0; for (int i = 0; i < d.nm; i++) if (d.mark[i].s < d.s - 1) d.mark[i].done = 1; sc = SC_DRIVE; } }
 #endif
 }
 static double last; static float outx, turnA = 1.95f; static int outSel = -1;
 static int cab_scene(Vert *o, int max, Camera *c) { return scene_build(o, max, &d, look, back, pan, T, c); }
 static int round_scene(Vert *o, int max, Camera *c) { return scene_round(o, max, &g, outSel, outx, turnA, T, c); }
+// Behind the title: a train of our own running along the shore, for ever. It restarts behind a fade.
+static Drive show; static float showFade = 1, showT;
+#define SHOW_FROM 170.f
+#define SHOW_TO 750.f
+#define SHOW_SIDE 3.9f
+static void show_step(float dt) {
+    static Game sg; if (!show.len) { game_new(&sg, 3); sg.eng[showEngine].kit = 0; sg.quest[0] = (Quest){.live = 1, .type = Q_PASSENGER, .line = 0, .from = 0, .to = 2, .weather = showWeather, .seed = 21}; drive_start(&show, &sg, 0, showEngine); show.v = 13; show.regulator = .7f; show.wagons = 4; show.s = SHOW_FROM; }
+    show.s += show.v * dt; show.wheel += show.v * dt; showT += dt; float left = (SHOW_TO - show.s) / show.v; if (left <= 0) { show.s = SHOW_FROM; showT = 0; }
+    showFade = left < 1 ? 1 - left : showT < 1 ? 1 - showT : 0;
+}
+static int show_scene(Vert *o, int max, Camera *c) { return scene_title(o, max, &show, 12.5f + 2.5f * sinf(T * .13f), SHOW_SIDE + .8f * sinf(T * .17f), 2.5f + .7f * sinf(T * .11f), T, c); }
 static bool frame(void) { // false when it is time to leave
         input_poll(); double now = clock_seconds(); float dt = now - last; last = now; if (dt > .05f) dt = .05f; if (dt < 0) dt = 0; T += dt; frame_no++; if (saved > 0) saved -= dt;
         Screen was = sc; float iod = depth_slider() * .06f + devIod; snd_music(sc != SC_DRIVE);
@@ -747,10 +760,12 @@ static bool frame(void) { // false when it is time to leave
         int wantOut = (sc == SC_ISLAND && tab == T_ENGINES) || sc == SC_CARE ? selEng : -1;
         if (wantOut != outSel) { outx -= dt * 1.6f; if (outx <= 0) { outx = 0; outSel = wantOut; turnA = 1.95f; } } else if (outSel >= 0 && outx < 1) outx = fminf(1, outx + dt * .8f); else turnA += dt * .22f;
         // Top screen, once per eye. Only the 3D views have depth.
+        bool titled = was == SC_TITLE || was == SC_OPTIONS || was == SC_INTRO; if (titled) show_step(dt);
         for (int eye = 0; eye < (iod > 0 ? 2 : 1); eye++) {
             Target t = eye ? ON_TOP_RIGHT_EYE : ON_TOP; target(t, was == SC_DRIVE ? RGB(scene_sky(d.q.weather)) : RGB(INK));
+            if (titled) { draw_scene(t, show_scene, RGB(scene_sky(showWeather)), iod * (eye ? 1 : -1), !eye); if (showFade > 0) rect(0, 0, 400, 240, RGBA(INK, (int)(255 * showFade))); }
             switch (was) {
-            case SC_TITLE: case SC_OPTIONS: image(IMG_TITLE, 0, 0, 1, 1); text(TITLE, 201, 13, CENTER, RGBA(INK, 160), "Merrow Island Railway"); text(TITLE, 200, 11, CENTER, RGB(CREAM), "Merrow Island Railway"); break;
+            case SC_TITLE: case SC_OPTIONS: text(TITLE, 201, 13, CENTER, RGBA(INK, 160), "Merrow Island Railway"); text(TITLE, 200, 11, CENTER, RGB(CREAM), "Merrow Island Railway"); break;
             case SC_INTRO: intro(); break;
             case SC_ISLAND: if (tab != T_ENGINES) { top_island(); top_bars(); break; } __attribute__((fallthrough));
             case SC_CARE: draw_scene(t, round_scene, RGB(0x8FC1DC), iod * (eye ? 1 : -1), !eye); top_bars(); if (outSel >= 0 && !(g.newsAge < 60 * 6 && was == SC_ISLAND)) { const char *n = ENGINES[outSel].name; float w = text_width(TITLE, n); rrect(190 - w / 2, 204, w + 20, 30, 8, RGBA(INK, 210)); text(TITLE, 200, 206, CENTER, RGB(g.eng[outSel].owned ? CREAM : 0xA9C0C0), "%s", n); } break;

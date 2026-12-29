@@ -492,7 +492,7 @@ static void fitting(const Fr *f, float s, int kit) { // on the front of an engin
     else if (kit == KIT_BRUSH) for (int k = -1; k <= 1; k += 2) { box(f, s, s + .7f, k * .75f - .3f, k * .75f + .3f, .45f, .8f, 0x2F6E78); box(f, s + .05f, s + .65f, k * .75f - .28f, k * .75f + .28f, .02f, .45f, 0xE9B44A); }
 }
 // A whole engine standing at f, chimney forwards. Returns the length from buffer to buffer.
-static float COALS = 1; // how full the tender is
+static float COALS = 1, FUNNEL; // how full the tender is, and how high the last engine's chimney reaches
 static float engine_model(const Fr *f, int e, uint32_t body, uint32_t trim, uint32_t rim, float turn, int kit, float dirt) {
     const EngineDef *d = &ENGINES[e]; const char *w = d->wheels; int lead = (w[0] - '0') / 2, n = (w[2] - '0') / 2, trail = (w[4] - '0') / 2; bool tank = strchr(w, 'T') != NULL, saddle = strchr(w, 'S') != NULL;
     float R = d->mph >= 60 ? .85f : d->mph >= 45 ? .72f : d->mph >= 35 ? .62f : .55f, sp = 2 * R + .14f, W = lead * .9f + n * sp + trail * .9f, L = W + 1.2f; if (L < 5.4f) L = 5.4f;
@@ -505,7 +505,7 @@ static float engine_model(const Fr *f, int e, uint32_t body, uint32_t trim, uint
     for (int i = 0; i < trail; i++, x -= .9f) for (int k = -1; k <= 1; k += 2) wheel(f, x - .45f, k * .86f, .36f, turn * 2, rim);
     for (int k = -1; k <= 1; k += 2) { float cx = cosf(turn) * R * .44f, cy = R + sinf(turn) * R * .44f, l = k * 1.0f; box(f, x0 - (n - 1) * sp + cx - .1f, x0 + cx + .1f, l - .04f, l + .04f, cy - .07f, cy + .07f, 0xC9CED2); box(f, front - 1.5f, front - .5f, k * 1.12f - .18f, k * 1.12f + .18f, R * .7f, R * .7f + .5f, body); }
     tube(f, cabf, front - 1.35f, by, r, body); ON(METAL, 1.4f, tube(f, front - 1.35f, front - .3f, by, r + .02f, dark); disc(f, front - .28f, 0, by, r * .8f, 0x3E3A39)); disc(f, front - .25f, 0, by, r * .16f, 0xC9CED2); for (int k = -1; k <= 1; k += 2) box(f, front - .28f, front - .24f, k > 0 ? 0 : -r * .74f, k > 0 ? r * .2f : 0, by + k * .22f - .03f, by + k * .22f + .03f, 0x8A8E90); for (int i = 0; i < 2; i++) tube(f, cabf + .7f + i * (front - 2.6f - cabf), cabf + .8f + i * (front - 2.6f - cabf), by, r + .03f, trim);
-    turned(f, front - .85f, CHIMNEY, 7, by + r - .05f, dark); turned(f, (cabf + front) / 2 - .3f, DOME, 6, by + r - .05f, trim); post(f, cabf + .5f, 0, by + r - .05f, by + r + .3f, .13f, .1f, 0xC9A04A);
+    FUNNEL = by + r + .55f; turned(f, front - .85f, CHIMNEY, 7, by + r - .05f, dark); turned(f, (cabf + front) / 2 - .3f, DOME, 6, by + r - .05f, trim); post(f, cabf + .5f, 0, by + r - .05f, by + r + .3f, .13f, .1f, 0xC9A04A);
     for (int k = -1; k <= 1; k += 2) barrel(f, cabf, front - .6f, k * (r * .86f), by + r * .6f, .022f, 0, 6.28319f, 5, 1, 0xDDD6B8);
     box(f, rear, cabf, -1.2f, 1.2f, p + .1f, p + 1.25f, body); for (int k = -1; k <= 1; k += 2) { box(f, rear, rear + .2f, k * 1.1f - .1f, k * 1.1f + .1f, p + 1.25f, p + 2.15f, body); box(f, cabf - .2f, cabf, k * 1.1f - .1f, k * 1.1f + .1f, p + 1.25f, p + 2.15f, body); }
     box(f, cabf - .1f, cabf, -1.2f, 1.2f, p + 1.25f, p + 2.15f, shade(body, .8f)); MT = PLAIN; barrel(f, rear - .15f, cabf + .2f, 0, p + .82f, 1.92f, .79f, 2.35f, 8, 1, dark); for (int i = 0; i < 2; i++) { float x = i ? cabf : rear; quad(at(f, x, -1.2f, p + 2.12f), at(f, x, 1.2f, p + 2.12f), at(f, x, .75f, p + 2.58f), at(f, x, -.75f, p + 2.58f), shade(body, .9f)); } MT = GLOSS; for (int k = -1; k <= 1; k += 2) ON(GLOSS, 1, disc(f, cabf + .02f, k * .82f, p + 1.75f, .23f, 0xC9A04A); disc(f, cabf + .04f, k * .82f, p + 1.75f, .18f, 0x2C3A42)); MT = GLOSS;
@@ -778,11 +778,26 @@ static void cab_view(const Fr *f, const Drive *d, float t) {
     for (int i = 0; i < N_SPOTS; i++) spot(i, at(f, px, L[i], hy));
     LIT = full; SUN = sun; memcpy(SUNC, keep[0], sizeof SUNC); memcpy(SKYC, keep[1], sizeof SKYC); memcpy(GNDC, keep[2], sizeof GNDC);
 }
+// A well kept engine burns cleanly, almost white. A neglected one smokes thick and dark, and any engine does just after coal goes on.
+static uint32_t smoke_tint(bool dusk, float soot, float rough) { return mix(dusk ? 0xDCC4B4 : 0xD2D6D9, 0x37383B, fminf(1, rough * .9f + soot * .55f)); }
+// Smoke left hanging in the air behind the chimney at `from`, drifting back over the train. A light breeze moves it even at rest.
+static void smoke_trail(const Drive *d, float from, float top, float t, float hot, float soot, float rough, float cy, float sy) {
+    float wind = 2.6f, going = fabsf(d->v), gap = going > 6 ? 2.6f : 1.7f, air = d->wheel + wind * t, off = fmodf(air, gap); if (off < 0) off += gap; float work = d->regulator * (d->reverser ? 1 : 0);
+    bool dusk = d->q.weather == W_SUNSET; int n = 26; float reach = n * gap; long id0 = (long)floorf(air / gap);
+    for (int i = n - 1; i >= 0; i--) { // farthest first
+        float back = off + i * gap, u = back / reach, s = from - back; int id = (int)((id0 - i) % 97); if (drive_in_tunnel(d, s) || drive_in_tunnel(d, from)) continue;
+        float cough = 1 - .5f * rough * (.5f + .5f * sinf(id * 1.1f)), w = (.3f + 2.3f * sqrtf(u)) * (.85f + .5f * rough) * cough, rise = (going > 6 ? 2.6f : 4.2f) * sqrtf(u) + u * 2; bool steam = work > .05f && id & 1 && (rough < .35f || id & 2); uint32_t c = steam ? dusk ? 0xFFE2C8 : 0xF2F4F6 : smoke_tint(dusk, soot, rough);
+        int al = (int)(hot * fminf(250, 150 + 60 * soot + 95 * rough) * powf(1 - u, 1.3f) * fminf(1, back * .8f + .3f)); if (al < 4) continue;
+        Fr f = frame(s); puff(at(&f, 0, sinf(id * 2.3f) * u * 1.5f, top + rise + .3f * sinf(id * 1.7f) * u), cy, sy, w, w, id * 1.7f + u * 2, c, al);
+    }
+}
+static float SHOW; static V3 SHOWEYE; // when set, we stand beside the line this far ahead of the train and watch it come
+int scene_title(Vert *out, int max, const Drive *d, float ahead, float side, float high, float t, Camera *cam) { SHOW = ahead; SHOWEYE = (V3){side, high, 0}; int n = scene_build(out, max, d, 0, 1, 0, t, cam); SHOW = 0; return n; }
 int scene_build(Vert *out, int max, const Drive *d, float look, float back, float pan, float t, Camera *cam) {
     O = out; MAXN = max; N = 0; D = d; MT = PLAIN; TS = 1; LIT = 1; SLIDE = fmodf(d->s / 60, 1); sunlight(d->q.weather % N_WEATHERS); const Pal *P = &PALS[d->q.weather % N_WEATHERS]; FOG = P->haze;
     SEA = d->shunt ? 0 : LINES[d->q.line].coast * (d->q.to > d->q.from ? 1 : -1);
     if (d->q.weather == W_CLEAR) far_is(430); else far_is(d->q.weather == W_SUNSET ? 380 : d->q.weather == W_LEAVES ? 400 : d->q.weather == W_FOG ? (d->kit == KIT_LAMP ? 150 : 62) : 280);
-    float front = d->s, cab = front - 8.2f, alook = fabsf(look); int road = d->shunt ? drive_siding(d) : -1;
+    float front = d->s, cab = SHOW ? front + SHOW : front - 8.2f, alook = fabsf(look); int road = d->shunt ? drive_siding(d) : -1;
     float lat0 = road >= 0 ? siding_off(road, cab - YARD0) : 0, latF = road >= 0 ? siding_off(road, front - YARD0) : 0;
     Fr ef = frame(cab); ef.o = at(&ef, 0, lat0, 0);
     float yawE = atan2f(ef.fx, ef.fz) + (latF - lat0) / 8.2f; ef.fx = sinf(yawE); ef.fz = cosf(yawE);
@@ -797,6 +812,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         const Stray *v = &d->stray[d->cur]; float side = d->stray[0].lat + d->stray[1].lat > 0 ? 1 : -1; Fr c = frame(d->s + CRANE_LEN); E = eye = at(&c, -2.5f, -side * 3.2f, 6.6f);
         V3 aim = at(&c, v->s + WAGON_LEN / 2 - d->s - CRANE_LEN, side * 1.3f, 1.8f); cam->yaw = atan2f(aim.x - E.x, aim.z - E.z) + pan; cam->pitch = -.3f; rear = false; dir = 1; back = 0; alook = 0;
     }
+    if (SHOW) { Fr c = frame(front - 3); E = eye = at(&ef, 0, SHOWEYE.x, SHOWEYE.y); V3 aim = at(&c, 0, -SHOWEYE.x * .12f, 3.6f); cam->yaw = atan2f(aim.x - E.x, aim.z - E.z); cam->pitch = atan2f(aim.y - E.y, sqrtf((aim.x - E.x) * (aim.x - E.x) + (aim.z - E.z) * (aim.z - E.z))); }
     SPOT_YAW = cam->yaw; SPOT_PITCH = cam->pitch; view_is(cam->yaw);
 
     // Sky dome, drawn first and never fogged: pale at the horizon, deep overhead.
@@ -857,7 +873,7 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
             LIT = i > 3 && i < 7 ? glow : 1; float la = LAT[i], lb = i < 10 ? LAT[i + 1] : LATR; V3 q[4] = {i == 7 ? pe[1] : prev[i], i == 3 ? pe[0] : prev[i + 1], i == 3 ? ed[0] : row[i + 1], i == 7 ? ed[1] : row[i]}; V3 up = {0, 1, 0}; uint32_t k[4]; float u[4] = {la / ts, lb / ts, lb / ts, la / ts}, v[4] = {ps / ts - vb + drift, ps / ts - vb + drift, s / ts - vb + drift, s / ts - vb + drift};
             if (N + 6 > MAXN) break;
             if ((side_of(q[0], 0) && side_of(q[1], 0) && side_of(q[2], 0) && side_of(q[3], 0)) || (side_of(q[0], 1) && side_of(q[1], 1) && side_of(q[2], 1) && side_of(q[3], 1))) { LIT = 1; continue; }
-            for (int j = 0; j < 4; j++) { int m = i + (j == 1 || j == 2); float hz = haze(q[j]), tone = wet ? 1 : j < 2 ? pt[m] : tn[m]; k[j] = seen(shade(bank ? mix(c, 0x8A7050, j < 2 ? dipA : dipB) : c, sf == BALLAST ? 1 : tone), wet || i == 5 ? up : j < 2 ? pn[m] : nn[m], wet ? fminf(1, .12f + 3 * hz) : hz); }
+            for (int j = 0; j < 4; j++) { int m = i + (j == 1 || j == 2); float hz = haze(q[j]), tone = wet ? 1 : j < 2 ? pt[m] : tn[m]; k[j] = seen(shade(bank ? mix(c, 0x8A7050, j < 2 ? dipA : dipB) : !d->shunt && ((i == 4 && (j == 0 || j == 3)) || (i == 6 && (j == 1 || j == 2))) ? P->grass : c, sf == BALLAST ? 1 : tone), wet || i == 5 ? up : j < 2 ? pn[m] : nn[m], wet ? fminf(1, .12f + 3 * hz) : hz); }
             static const uint8_t I[6] = {0, 1, 2, 0, 2, 3}; int was = MT; MT = sf; for (int j = 0; j < 6; j++) { int m = I[j]; put(q[m], k[m], 255, u[m], v[m]); } MT = was; LIT = 1;
         }
         memcpy(prev, row, sizeof prev); memcpy(pe, ed, sizeof pe); memcpy(pn, nn, sizeof pn); memcpy(pt, tn, sizeof pt); ptun = tun; ps = s; have = true; float gone = (s - cab) * dir; s += dir * (gone < 60 ? 5 : gone < 160 ? 10 : 25);
@@ -934,6 +950,11 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
         for (int k = 0; k < 3; k++) { Fr n = frame(YARD0 + YARD_CLEAR - 6); float o = siding_off(k, 60) + 2.2f; box(&n, -.05f, .05f, o - .05f, o + .05f, 0, 1.6f, 0x777777); quad(at(&n, -.08f, o - .5f, 1.5f), at(&n, -.08f, o + .5f, 1.5f), at(&n, -.08f, o + .5f, 2.7f), at(&n, -.08f, o - .5f, 2.7f), 0x2F6E78); digit(&n, -.1f, o - .2f, 1.7f, k + 1, .4f, 0xFFFFFF); }
     }
     bool dark = drive_in_tunnel(d, cab); if (dark) LIT = fmaxf(.4f, light(cab, cab));
+    if (SHOW) { // the whole train, seen from outside
+        MT = PLAIN; LIT = 1; COALS = .9f; Fr c = frame(front); float len = engine_model(&c, d->engine, d->paint[0], d->paint[1], d->paint[2], -d->wheel / .7f, 0, .08f), s0 = front - len / 2 - .6f, top = FUNNEL;
+        for (int i = 0; i < d->wagons; i++) { s0 -= 15; Fr f = frame(s0); coach(&f, i & 1 ? 0xB03C34 : 0x8E2F2C); }
+        LIT = 1; smoke_trail(d, front + len / 2 - .85f, top, t, 1, .3f, 0, cy, sy); return N;
+    }
     // Behind the cab: our bunker, then whatever we are pulling.
     if (back > .02f) {
         ON(GLOSS, 1, box(&ef, -2.6f, -1.1f, -1.25f, 1.25f, .9f, 2.35f, d->paint[0])); ON(BALLAST, .9f, ball(&ef, -1.85f, 0, 2.3f, .72f, 1.1f, .42f, 0x3C3836));
@@ -995,13 +1016,14 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     float work = d->regulator * (d->reverser ? 1 : 0);
     // Chimney smoke rolls out all the time the fire is in, and is darker just after coal goes on.
     static float soot; soot += ((d->shovel > 0 ? 1 : 0) - soot) * (d->shovel > 0 ? .12f : .012f); float top = by + r + .55f, going = fabsf(d->v), hot = fminf(1, d->fire * 1.6f);
-    bool dusk = d->q.weather == W_SUNSET; uint32_t grey = mix(dusk ? 0xB09C90 : 0xA4A8AC, 0x505255, soot * .8f);
-    for (int i = 0; i < 14; i++) {
-        float n = t * 3.2f, u = (i + n - floorf(n)) / 14, id = fmodf(floorf(n) - i, 97), w = .25f + u * 1.9f; int al = (int)(hot * (225 + 30 * soot) * (1 - u) * fminf(1, u * 14 + .35f)); if (al < 4) continue;
+    bool dusk = d->q.weather == W_SUNSET; float rough = d->rough; uint32_t grey = smoke_tint(dusk, soot, rough);
+    if (rear) smoke_trail(d, d->s - 1.4f, top, t, hot, soot, rough, cy, sy);
+    else for (int i = 0; i < 14; i++) {
+        float n = t * 3.2f, u = (i + n - floorf(n)) / 14, id = fmodf(floorf(n) - i, 97), cough = 1 - .5f * rough * (.5f + .5f * sinf(id * 1.1f)), w = (.25f + u * 1.8f) * (.85f + .55f * rough) * cough; int al = (int)(hot * fminf(250, 165 + 60 * soot + 85 * rough) * (1 - u) * fminf(1, u * 14 + .35f)); if (al < 4) continue;
         puff(at(f, 6.8f - u * (.8f + going * .5f), sinf(id * 2.3f) * u * 1.1f, top + u * (4.6f - fminf(going, 14) * .13f)), cy, sy, w, w, id * 1.7f + u, grey, al);
     }
     // Every beat of the engine adds a white puff of steam, stronger the harder it works.
-    for (int i = 0; i < 8 && work > .02f; i++) {
+    for (int i = 0; i < 8 && work > .02f && !rear; i++) {
         float age = (i + d->puffPhase) * .62f, w = .26f + age * .4f; int al = (int)((work * 170 + 60) * (1 - age / 5) * fminf(1, age * 2 + .3f)); if (al < 4) continue;
         puff(at(f, 6.8f - age * (.25f + going * .06f), .09f * sinf(i * 2.1f + d->puffs) * age, top + .1f + age * .8f), cy, sy, w, w, (i - (int)d->puffs) * 1.7f, dusk ? 0xFFE6CE : 0xF6F8FA, al);
     }
@@ -1011,6 +1033,10 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     } else if (d->plume > .02f && !rear) for (int i = 0; i < 28; i++) { // the Steam button: out sideways from the cylinders, low down by the front wheels
         float age = fmodf(t * 1.3f + (i >> 1) / 14.f, 1), side = i & 1 ? 1 : -1, w = .3f + age * 1.75f; int al = (int)(240 * d->plume * (1 - age) * fminf(1, age * 8 + .3f)); if (al < 4) continue;
         puff(at(f, 6.9f - age * (.3f + fabsf(d->v) * .12f) + .5f * sinf(i * 1.9f) * age, side * (1.25f + 2.6f * sqrtf(age)), .45f + age * 2.3f + .25f * sinf(i * 2.7f) * age), cy, sy, w, w, i * 1.3f + t * side, 0xFFFFFF, al);
+    }
+    if (d->plume > .02f && rear && !d->burst) for (int i = 0; i < 24; i++) { // the same steam, rolling back along both sides of the train
+        float age = fmodf(t * .9f + (i >> 1) / 12.f, 1), side = i & 1 ? 1 : -1, w = .6f + age * 1.6f; int al = (int)(200 * d->plume * (1 - age) * fminf(1, age * 5 + .1f)); if (al < 4) continue;
+        puff(at(f, 1 - age * (8 + fabsf(d->v)), side * (2.3f + 1.6f * age), .7f + age * 1.8f + .25f * sinf(i * 2.7f)), cy, sy, w, w, i * 1.3f + t * side, 0xFFFFFF, al);
     }
     if (d->spray > 0) for (int i = 0; i < 16; i++) { // snow flying off the plough
         float a = fmodf(t * 2.2f + hf(i), 1), side = i & 1 ? 1 : -1, w = .25f + a * .7f; puff(at(f, 9 - a * 5, side * (1.2f + a * 4), .6f + a * 3.2f - a * a * 3), cy, sy, w, w, i, 0xFFFFFF, (int)(230 * (1 - a)));

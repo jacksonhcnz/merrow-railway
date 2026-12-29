@@ -25,6 +25,9 @@ int main(void) {
     // The crane at work, and the roundhouse.
     for (int l = 0; l < N_LINES; l++) for (int story = 0; story < 3; story++) { g.quest[0] = (Quest){.live = 1, .type = Q_RESCUE, .line = l, .from = 0, .to = 2, .story = story, .seed = 5 + l}; drive_start(&d, &g, 0, 7); d.stage = R_LIFT; d.s = d.site - 15; for (int i = 0; i < 6; i++) { d.hx = i - 3; d.cur = i & 1; d.load = i > 2 ? d.cur : -1; int m = scene_build(v, MAX_VERTS, &d, 0, 0, 0, i, &c); if (m > worst) worst = m; assert(m < MAX_VERTS - 24 && m % 3 == 0); } }
     int most = 0; for (int own = 0; own < 2; own++) for (int e = -1; e < N_ENGINES; e++) for (int i = 0; i <= 4; i++) { for (int k = 0; k < N_ENGINES; k++) { g.eng[k].owned = own; g.care[k].clean = 100; } int m = scene_round(v, MAX_VERTS, &g, e, i / 4.f, i, i, &c); if (m > most) most = m; batches(m, c.sky); assert(m < MAX_VERTS - 24 && m % 3 == 0); for (int k = 0; k < m; k += 5) assert(isfinite(v[k].x + v[k].y + v[k].z)); }
+    // The title screen, all along its run.
+    int title = 0; for (int e = 0; e < N_ENGINES; e++) { g.quest[0] = (Quest){.live = 1, .type = Q_PASSENGER, .line = 0, .from = 0, .to = 2, .seed = 21}; drive_start(&d, &g, 0, e); d.v = 13; d.regulator = .7f; for (d.s = 170; d.s < 750; d.s += 5) { d.wheel = d.s; int m = scene_title(v, MAX_VERTS, &d, 11 + e, 3 + e * .3f, 2.5f, d.s / 13, &c); if (m > title) title = m; assert(m < MAX_VERTS - 24 && m % 3 == 0); batches(m, c.sky); for (int i = 0; i < m; i += 7) assert(isfinite(v[i].x + v[i].y + v[i].z)); } }
+    printf("title: at most %d vertices\n", title);
     printf("roundhouse: at most %d vertices\n", most);
     printf("batches: at most %d\n", most_b); printf("scene ok: %ld views, average %ld vertices, worst %d of %d\n", n, sum / n, worst, MAX_VERTS); return 0;
 }

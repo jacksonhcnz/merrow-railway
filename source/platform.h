@@ -45,7 +45,7 @@ void tri2(float x0, float y0, float x1, float y1, float x2, float y2, u32 c);
 void image(int id, float x, float y, float sx, float alpha);
 void star(float x, float y, float r, u32 c);
 void roundel(float x, float y, float r, int mph);
-enum { IMG_MAP, IMG_TITLE };
+enum { IMG_MAP };
 // touch
 typedef struct { bool down, held, up; int x, y, x0, y0; } Touch;
 extern Touch tp; extern u32 kDown, kHeld, kUp; extern float stick_x; // -1..1

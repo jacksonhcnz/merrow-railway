@@ -3,7 +3,7 @@ const MR = (() => {
   const $ = id => document.getElementById(id), KEY = 'merrow-railway:';
   const top3 = $('gl'), cv = [$('top'), $('bottom')], cx = cv.map(c => c.getContext('2d')), W = [400, 320];
   const FONTS = [['Cabin MR', 10.667, .965, .25], ['Cabin MR', 14.667, .965, .25], ['Limelight MR', 20, .94, .22]];
-  const NAMES = ['map', 'title'];
+  const NAMES = ['map'];
   // In the order of Surf in source/scene.h.
   const SURFACES = ['plain', 'grass', 'ballast', 'wood', 'brick', 'stone', 'slate', 'metal', 'water', 'grain', 'window', 'gloss', 'leaf', 'pine', 'tuft', 'tyre', 'wheel', 'shadow', 'puff'];
   let g, gl, prog, buf, ibuf, texs = [], surf = [], uM, uK, scale = 1, imgs = [], ac, bufs = [], loops = [null, null], gains = [], tune;

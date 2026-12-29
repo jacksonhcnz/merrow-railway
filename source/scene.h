@@ -16,6 +16,8 @@ typedef struct { float yaw, pitch; int sky; } Camera; // vertices are camera-rel
 // back: 0 facing forwards, 1 turned right round to face the train
 // look: -1 leaning out left, 0 in the cab, +1 leaning out right (in-between while moving)
 int scene_build(Vert *out, int max, const Drive *d, float look, float back, float pan, float t, Camera *cam);
+// The title screen: the train seen from beside the line, `ahead` metres in front of it and `side` metres across.
+int scene_title(Vert *out, int max, const Drive *d, float ahead, float side, float high, float t, Camera *cam);
 // The roundhouse: outx 0 = everyone in their stalls, 1 = engine `sel` out on the turntable, which faces `turn`.
 int scene_round(Vert *out, int max, const Game *g, int sel, float outx, float turn, float t, Camera *cam);
 uint32_t scene_sky(int weather);
