@@ -755,6 +755,26 @@ static void show_step(float dt) {
     showFade = left < 1 ? 1 - left : showT < 1 ? 1 - showT : 0;
 }
 static int show_scene(Vert *o, int max, Camera *c) { return scene_title(o, max, &show, 12.5f + 2.5f * sinf(T * .13f), SHOW_SIDE + .8f * sinf(T * .17f), 2.5f + .7f * sinf(T * .11f), T, c); }
+// The turntable. It lines up with the stall and locks, the engine rolls on, then both turn together. Going home is the same backwards.
+static float tableV; static bool table_to(float want, float same, float fast, float dt) { // same: how far round looks just as good
+    float left = remainderf(want - turnA, same), most = fminf(fast, .15f + fabsf(left) * 3.5f); tableV = fminf(tableV + dt * 3, most);
+    if (fabsf(left) <= tableV * dt + .001f) { turnA += left; tableV = 0; return true; } turnA += left > 0 ? tableV * dt : -tableV * dt; return false;
+}
+static void turntable(int want, bool heard, float dt) {
+    static float hold, turned; static bool locked; bool real = outSel >= 0 && g.eng[outSel].owned;
+    if (want != outSel) {
+        if (outx >= 1 && real && !locked) { if (!table_to(STALL_FACING(outSel), 6.28319f, 2.4f, dt)) return; locked = true; hold = .2f; if (heard) snd_play(S_CLANK, .4f, .8f); }
+        if (hold > 0 && outx > 0) { hold -= dt; return; }
+        outx -= dt * 1.1f; if (outx <= 0) { outx = 0; outSel = want; locked = false; tableV = hold = 0; } return;
+    }
+    if (outSel >= 0 && outx < 1) {
+        if (real && !locked) { if (!table_to(STALL_FACING(outSel), 3.14159f, 1.6f, dt)) return; locked = true; hold = .25f; if (heard) snd_play(S_CLANK, .4f, .8f); }
+        if (hold > 0) { hold -= dt; return; }
+        outx += dt * .7f; if (outx >= 1) { outx = 1; if (real) turnA = STALL_FACING(outSel); tableV = turned = 0; hold = .4f; } return;
+    }
+    if (hold > 0) { hold -= dt; return; }
+    locked = false; float most = real && turned < 1.1f ? .7f : .22f; tableV += (most - tableV) * fminf(1, dt * 2.5f); turnA += tableV * dt; turned += tableV * dt;
+}
 static bool frame(void) { // false when it is time to leave
         input_poll(); double now = clock_seconds(); float dt = now - last; last = now; if (dt > .05f) dt = .05f; if (dt < 0) dt = 0; T += dt; frame_no++; if (saved > 0) saved -= dt;
         Screen was = sc; float iod = depth_slider() * .06f + devIod; snd_music(sc != SC_DRIVE && !(sc == SC_TEST && testBack == SC_DRIVE)); static int fps, count; static double since; count++; if (now - since >= 1) { fps = (int)(count / (now - since) + .5); count = 0; since = now; }
@@ -782,7 +802,7 @@ static bool frame(void) { // false when it is time to leave
             for (int i = 0; i < N_LINES; i++) if (g.line[i].owned && !(le >> i & 1) && c < 60) c += snprintf(fresh + c, sizeof fresh - c, "%s%s", c ? ", " : "New: ", LINES[i].name); carry = (int)lroundf(g.rep - m); selQuest = -1; sc = SC_RESULT; snd_play(d.score >= 70 ? S_BELL : S_COIN, .9f, 1); save(); }
         // In the roundhouse, the chosen engine rolls out and the last one goes home first.
         int wantOut = (sc == SC_ISLAND && tab == T_ENGINES) || sc == SC_CARE ? selEng : -1;
-        if (wantOut != outSel) { outx -= dt * 1.6f; if (outx <= 0) { outx = 0; outSel = wantOut; turnA = 1.95f; } } else if (outSel >= 0 && outx < 1) outx = fminf(1, outx + dt * .8f); else turnA += dt * .22f;
+        turntable(wantOut, was == SC_ISLAND || was == SC_CARE, dt);
         // Top screen, once per eye. Only the 3D views have depth.
         bool titled = was == SC_TITLE || was == SC_OPTIONS || was == SC_INTRO || (was == SC_TEST && testBack != SC_DRIVE), cabbed = was == SC_DRIVE || (was == SC_TEST && testBack == SC_DRIVE); if (titled) show_step(dt);
         for (int eye = 0; eye < (iod > 0 ? 2 : 1); eye++) {
