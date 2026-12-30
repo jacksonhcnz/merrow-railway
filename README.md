@@ -21,6 +21,7 @@ helper who looks after the coal and water for you.
 Every engine has its own cab, with its own windows, dials and fittings. The needles, the regulator handle and the
 glow of the fire all follow what the engine is doing. You are due when the clock strikes the hour: the green slice is
 the time in hand. It turns amber for the last minute, and red if you are late.
+There is about three times as long as a brisk run needs, and being late costs only a few points.
 
 | Control | Action |
 |---|---|

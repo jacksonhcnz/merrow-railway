@@ -151,6 +151,7 @@ void drive_start(Drive *d, const Game *g, int qi, int e) {
         d->samp[i] = (Samp){x, y, z, h};
         x += sinf(h) * STEP; z += cosf(h) * STEP; y += g0 * STEP; h += k * STEP;
     }
+    d->par *= 3; // plenty of time for everyone: what is added up above is a brisk run
 }
 bool drive_shovel(Drive *d) {
     if (d->shovel > 0) return false;
@@ -181,7 +182,7 @@ static void step_supplies(Drive *d, float dt, float use) {
 
 static void finish(Drive *d) {
     float t = 0;
-    float late = d->time - d->par; if (late > 0) d->fault[F_LATE] += cl(late * (d->shunt ? 0.15f : 0.35f), 0, 30);
+    float late = d->time - d->par; if (late > 0) d->fault[F_LATE] += cl(late * 0.1f, 0, 15);
     static const float cap[N_FAULTS] = {40, 60, 60, 35, 30, 40, 16, 40, 40, 6};
     for (int i = 0; i < N_FAULTS; i++) { d->fault[i] = cl(d->fault[i], 0, cap[i]); t += d->fault[i]; }
     d->score = (int)cl(100 - t + 0.5f, 0, 100); d->state = D_DONE;

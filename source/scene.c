@@ -717,7 +717,7 @@ static void sheet(const Fr *f, float x, const float q[4][2], int mat, uint32_t c
     uint32_t col = lit(c, n); static const uint8_t I[6] = {0, 1, 2, 0, 2, 3}; MT = mat; for (int i = 0; i < 6; i++) put(p[I[i]], col, 255, q[I[i]][0] * .8f, -q[I[i]][1] * .8f); MT = PLAIN;
 }
 // The cab clock. We are due when the minute hand reaches twelve; the slice is the time in hand, green, or red once we are late.
-#define CLOCK_RATE 3 // clock minutes to a minute of driving, so the hand is seen to move
+#define CLOCK_RATE 2 // clock minutes to a minute of driving, so the hand is seen to move
 static void clock_face(const Fr *f, float x, float l, float h, float r, const Drive *d, const CabDef *c) {
     float left = (d->par - d->time) / 60 * CLOCK_RATE; if (left > 59) left = 59; if (left < -59) left = -59;
     float hour = 8 + d->q.seed % 4 - left / 60, tick = floorf(d->time) * .104720f; const float TAU = 6.28319f, UP = 1.57080f;
@@ -1029,14 +1029,17 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     }
     if (d->plume > .02f && !rear && d->burst) for (int i = 0; i < 9; i++) { // the safety valve: straight up from the top of the boiler
         float age = fmodf(t * 1.6f + i / 9.f, 1), w = .2f + age * 1.3f; int al = (int)(235 * d->plume * (1 - age)); if (al < 4) continue;
-        puff(at(f, 5.2f - age * (.4f + fabsf(d->v) * .05f), (i & 1 ? .5f : -.5f) + 1.6f * sinf(i * 2.4f) * age, by + r * .7f + age * 2.4f), cy, sy, w, w, i * 1.3f + t, 0xFFFFFF, al);
+        puff(at(f, 5.2f - age * (.4f + d->v * .5f), (i & 1 ? .5f : -.5f) + 1.6f * sinf(i * 2.4f) * age, by + r * .7f + age * 2.4f), cy, sy, w, w, i * 1.3f + t, 0xFFFFFF, al);
     } else if (d->plume > .02f && !rear) for (int i = 0; i < 28; i++) { // the Steam button: out sideways from the cylinders, low down by the front wheels
         float age = fmodf(t * 1.3f + (i >> 1) / 14.f, 1), side = i & 1 ? 1 : -1, w = .3f + age * 1.75f; int al = (int)(240 * d->plume * (1 - age) * fminf(1, age * 8 + .3f)); if (al < 4) continue;
-        puff(at(f, 6.9f - age * (.3f + fabsf(d->v) * .12f) + .5f * sinf(i * 1.9f) * age, side * (1.25f + 2.6f * sqrtf(age)), .45f + age * 2.3f + .25f * sinf(i * 2.7f) * age), cy, sy, w, w, i * 1.3f + t * side, 0xFFFFFF, al);
+        // The steam stops in the air and the train runs on, so it streams back past the cab. It thins out right beside us, to keep the view clear.
+        float swift = fminf(1, fabsf(d->v) / 14); V3 p = at(f, 6.9f - age * (.3f + d->v * .68f) + .5f * sinf(i * 1.9f) * age, side * (1.25f + (2.6f - .7f * swift) * sqrtf(age)), .45f + age * (2.3f - .9f * swift) + .25f * sinf(i * 2.7f) * age);
+        float dx = p.x - E.x, dy = p.y - E.y, dz = p.z - E.z, near_ = (sqrtf(dx * dx + dy * dy + dz * dz) - 1.2f) / 3; if (near_ < 0) continue; if (near_ < 1) al *= near_;
+        puff(p, cy, sy, w, w, i * 1.3f + t * side, 0xFFFFFF, al);
     }
     if (d->plume > .02f && rear && !d->burst) for (int i = 0; i < 24; i++) { // the same steam, rolling back along both sides of the train
         float age = fmodf(t * .9f + (i >> 1) / 12.f, 1), side = i & 1 ? 1 : -1, w = .6f + age * 1.6f; int al = (int)(200 * d->plume * (1 - age) * fminf(1, age * 5 + .1f)); if (al < 4) continue;
-        puff(at(f, 1 - age * (8 + fabsf(d->v)), side * (2.3f + 1.6f * age), .7f + age * 1.8f + .25f * sinf(i * 2.7f)), cy, sy, w, w, i * 1.3f + t * side, 0xFFFFFF, al);
+        puff(at(f, 1 - age * fmaxf(2, 5 + d->v), side * (2.3f + 1.6f * age), .7f + age * 1.8f + .25f * sinf(i * 2.7f)), cy, sy, w, w, i * 1.3f + t * side, 0xFFFFFF, al);
     }
     if (d->spray > 0) for (int i = 0; i < 16; i++) { // snow flying off the plough
         float a = fmodf(t * 2.2f + hf(i), 1), side = i & 1 ? 1 : -1, w = .25f + a * .7f; puff(at(f, 9 - a * 5, side * (1.2f + a * 4), .6f + a * 3.2f - a * a * 3), cy, sy, w, w, i, 0xFFFFFF, (int)(230 * (1 - a)));
