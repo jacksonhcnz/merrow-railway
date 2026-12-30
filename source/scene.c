@@ -765,7 +765,7 @@ static void cab_view(const Fr *f, const Drive *d, float t) {
     float px = D0 - .004f, mph = fabsf(d->v) * MPH; static const float L[N_SPOTS] = {-.35f, -.79f, .09f, .53f}; const float hy = 2.325f;
     dial(f, px, L[SPOT_SPEED], hy, .165f, mph / 80, d->limit / 80.f, c->metal); dial(f, px, L[SPOT_STEAM], hy, .148f, d->pressure / P_MAX, P_HIGH / P_MAX, c->metal); dial(f, px, L[SPOT_WATER], hy, .148f, d->water, 2, c->metal);
     // The fire shows through a little round door: brighter when it burns well.
-    float glow = d->fire > 1 ? 1 : d->fire, flick = .9f + .1f * sinf(t * 11) * sinf(t * 7.3f); float ring[20][2]; for (int i = 0; i < 20; i++) { ring[i][0] = cosf(i * .314159f) * .085f; ring[i][1] = sinf(i * .314159f) * .085f; } float fl = L[SPOT_FIRE], fh = hy + .04f;
+    float glow = (d->fire > 1 ? 1 : d->fire) * (1 - .65f * d->choke), flick = .9f + .1f * sinf(t * 11) * sinf(t * 7.3f); float ring[20][2]; for (int i = 0; i < 20; i++) { ring[i][0] = cosf(i * .314159f) * .085f; ring[i][1] = sinf(i * .314159f) * .085f; } float fl = L[SPOT_FIRE], fh = hy + .04f;
     hoop(f, px, fl, fh, (const float (*)[2])ring, 20, .03f, 0x5A5450); EVEN = true; uint32_t hot = mix(0x2A1410, 0xFFB040, glow * flick), edge = mix(0x1A0E0C, 0xE0501C, glow); for (int i = 0; i < 20; i++) { const float *a = ring[i], *b = ring[(i + 1) % 20]; if (N + 3 > MAXN) break; put(at(f, px - .002f, fl, fh - .02f), hot, 255, 0, 0); put(at(f, px - .002f, fl + a[0], fh + a[1]), edge, 255, 0, 0); put(at(f, px - .002f, fl + b[0], fh + b[1]), edge, 255, 0, 0); } EVEN = false;
     clock_face(f, px, -1.105f, hy + .05f, .122f, d, c);
     { // the regulator, which follows the slider
@@ -1015,8 +1015,8 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     // Translucent things last: steam, then rain or snow.
     float work = d->regulator * (d->reverser ? 1 : 0);
     // Chimney smoke rolls out all the time the fire is in, and is darker just after coal goes on.
-    static float soot; soot += ((d->shovel > 0 ? 1 : 0) - soot) * (d->shovel > 0 ? .12f : .012f); float top = by + r + .55f, going = fabsf(d->v), hot = fminf(1, d->fire * 1.6f);
-    bool dusk = d->q.weather == W_SUNSET; float rough = d->rough; uint32_t grey = smoke_tint(dusk, soot, rough);
+    static float soot; soot += ((d->shovel > 0 ? 1 : 0) - soot) * (d->shovel > 0 ? .12f : .012f); if (soot < d->choke * 1.5f) soot += (fminf(1.5f, d->choke * 1.5f) - soot) * .06f; float top = by + r + .55f, going = fabsf(d->v), hot = fminf(1, d->fire * 1.6f);
+    bool dusk = d->q.weather == W_SUNSET; float rough = fmaxf(d->rough, fminf(1, d->choke * 1.6f)); uint32_t grey = smoke_tint(dusk, soot, rough);
     if (rear) smoke_trail(d, d->s - 1.4f, top, t, hot, soot, rough, cy, sy);
     else for (int i = 0; i < 14; i++) {
         float n = t * 3.2f, u = (i + n - floorf(n)) / 14, id = fmodf(floorf(n) - i, 97), cough = 1 - .5f * rough * (.5f + .5f * sinf(id * 1.1f)), w = (.25f + u * 1.8f) * (.85f + .55f * rough) * cough; int al = (int)(hot * fminf(250, 165 + 60 * soot + 85 * rough) * (1 - u) * fminf(1, u * 14 + .35f)); if (al < 4) continue;
@@ -1026,6 +1026,10 @@ int scene_build(Vert *out, int max, const Drive *d, float look, float back, floa
     for (int i = 0; i < 8 && work > .02f && !rear; i++) {
         float age = (i + d->puffPhase) * .62f, w = .26f + age * .4f; int al = (int)((work * 170 + 60) * (1 - age / 5) * fminf(1, age * 2 + .3f)); if (al < 4) continue;
         puff(at(f, 6.8f - age * (.25f + going * .06f), .09f * sinf(i * 2.1f + d->puffs) * age, top + .1f + age * .8f), cy, sy, w, w, (i - (int)d->puffs) * 1.7f, dusk ? 0xFFE6CE : 0xF6F8FA, al);
+    }
+    if (d->flooded && !lift) for (int i = 0; i < 30; i++) { // too much water: the chimney spits
+        float age = fmodf(t * 1.5f + hf(i * 5), 1), a = i * 2.4f, out = age * (.7f + hf(i) * 1.1f), w = i & 1 ? .085f : .35f + age * .6f; int al = (int)((i & 1 ? 250 : 210) * (1 - age * age));
+        puff(at(f, 6.8f + cosf(a) * out - age * d->v * .3f, sinf(a) * out, top + age * (2.6f + hf(i + 9)) - age * age * 3.4f), cy, sy, w, w, a, i & 1 ? 0x6FB4DC : 0xF2F8FB, al);
     }
     if (d->plume > .02f && !rear && d->burst) for (int i = 0; i < 9; i++) { // the safety valve: straight up from the top of the boiler
         float age = fmodf(t * 1.6f + i / 9.f, 1), w = .2f + age * 1.3f; int al = (int)(235 * d->plume * (1 - age)); if (al < 4) continue;

@@ -24,7 +24,7 @@ typedef struct { uint8_t kind, on; float s, lat, h, tilt; } Stray; // kind 0-3 w
 #define PIVOT 6.5f       // the jib turns this far back from the front of the crane
 #define HOOK_TO_BASE 3.6f // from the hook down to the wheels of what it carries
 typedef enum { D_RUN, D_DONE } DState;
-typedef enum { F_SPEED, F_SIGNAL, F_STATION, F_ROUGH, F_LATE, F_BUMP, F_WHISTLE, F_WATER, F_STUCK, F_STEAM, N_FAULTS } Fault;
+typedef enum { F_SPEED, F_SIGNAL, F_STATION, F_ROUGH, F_LATE, F_BUMP, F_WHISTLE, F_WATER, F_STUCK, F_STEAM, F_COAL, F_FLOOD, N_FAULTS } Fault;
 typedef struct {
     // inputs, set by the player each frame
     float regulator, brake; int reverser; bool injector, whistle, fillCoal, fillWater, vent; int points[2]; // points: 1 = diverge
@@ -36,6 +36,7 @@ typedef struct {
     Quest q; int engine; float useful, rough; // rough: 0 burns cleanly .. 1 badly kept, so it smokes
     Samp samp[MAX_SAMP]; int ns; float len, s, v, acc;
     float pressure, water, fire, shovel, wheel;     // water and fire: 0..1, in the boiler and firebox
+    float choke; bool choked, flooded; // too much coal smothers the fire (0..1); too much water gets into the cylinders
     float plume; bool burst, hot; // steam being let off, whether by the safety valve, and a warning given
     float coal, coalMax, tank, tankMax, dry; bool lowCoal, lowTank; // in the tender: shovelfuls, and boilerfuls
     Mark mark[MAX_MARKS]; int nm; int next; Feat feat[MAX_FEATS]; int nf;
@@ -49,6 +50,8 @@ typedef struct {
 } Drive;
 void  drive_start(Drive *d, const Game *g, int quest, int engine);
 void  drive_step(Drive *d, float dt);
+#define FIRE_HIGH .88f     // the red parts at the top of the coal and water gauges
+#define WATER_HIGH .93f
 #define P_HIGH 210.0f    // the red part of the steam gauge
 #define P_MAX 240.0f     // where the safety valve lifts by itself
 bool  drive_shovel(Drive *d);                     // true if coal went on

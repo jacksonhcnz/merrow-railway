@@ -48,6 +48,9 @@ tender about half full. While standing at any station, or on the way in to the y
 and show the frame speed. Nothing here is saved, and "Test" shows on the top screen while anything is on.
 
 Chimney smoke shows how well the engine is kept. Clean, oiled and fit, it burns almost white; neglected, it smokes thick and dark.
+Too much is as bad as too little, so each gauge is red at both ends. Heap on coal when the fire is full and it chokes: black smoke
+and hardly any steam until it burns through. Overfill the boiler and water gets into the cylinders: the chimney spits and the engine
+pulls half as hard until you hold Steam to drain it. You get a warning first, and then each costs a couple of points.
 A hot fire while standing or coasting builds more steam than you need. When the gauge reaches the red, hold the Steam button
 to let some off by the front wheels. Leave it and the safety valve lifts by itself, which wastes water and costs a few points.
 Tank engines carry less than engines with a tender. If you run right out, a signalman brings some along, which takes time.

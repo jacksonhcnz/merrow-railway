@@ -287,7 +287,7 @@ static void top_drive(void) {
     if (fabsf(look) < .03f && back < .03f) {
         static const char *const NAME[3] = {"mph", "steam", "water"}; int val[3] = {(int)(fabsf(d.v) * MPH + .5f), (int)d.pressure, (int)(d.water * 100)};
         for (int i = 0; i < 3; i++) { float x = cab_spot[i][0], y = cab_spot[i][1]; text(SMALL, x, y - 15, CENTER, RGB(MUTE), "%s", NAME[i]); text(SMALL, x, y + (i ? 7 : 9), CENTER, RGB(INK), i == 2 ? "%d%%" : "%d", val[i]); }
-        bool low = d.fire < .35f; float x = cab_spot[SPOT_FIRE][0], y = cab_spot[SPOT_FIRE][1] + 12; const char *s = low ? "needs coal" : "fire"; float w = text_width(SMALL, s); rrect(x - w / 2 - 5, y, w + 10, 13, 6, RGBA(DARK, 190)); text(SMALL, x, y, CENTER, low && (frame_no / 20) % 2 ? RGB(0xFF9080) : RGB(PAPER), "%s", s);
+        bool low = d.fire < .35f; float x = cab_spot[SPOT_FIRE][0], y = cab_spot[SPOT_FIRE][1] + 12; const char *s = d.choked ? "choked" : low ? "needs coal" : "fire"; float w = text_width(SMALL, s); rrect(x - w / 2 - 5, y, w + 10, 13, 6, RGBA(DARK, 190)); text(SMALL, x, y, CENTER, low && (frame_no / 20) % 2 ? RGB(0xFF9080) : RGB(PAPER), "%s", s);
     }
     mark_label(a, sizeof a);
     if (a[0]) { float w = text_width(BODY, a), x = 200; rrect(x - w / 2 - 10, 20, w + 20, 20, 8, RGBA(INK, 200)); bool red = !d.shunt && d.next >= 0 && d.mark[d.next].type == M_SIGNAL && !d.mark[d.next].clear && d.boarding < 0; text(BODY, x, 20, CENTER, red ? RGB(0xFF9080) : RGB(CREAM), "%s", a); }
@@ -329,10 +329,10 @@ static int reverser_lever(int x, int y, int w, int h, int v) { // three notches:
     text(SMALL, x + 5, y + 2, LEFT, v < 0 ? RGB(BRASS) : RGB(PAPER), "Back"); text(SMALL, x + w - 5, y + 2, RIGHT, v > 0 ? RGB(BRASS) : RGB(PAPER), "Fwd"); text(SMALL, px, y + h - 14, CENTER, RGB(PAPER), "Reverser");
     shown += (v - shown) * .3f; arm(px, py, 1.5708f - shown, r - 2, RGB(BRASS)); return to;
 }
-static void level_gauge(float x, float y, float r, float v, float low, bool fire) { // red when it needs topping up
+static void level_gauge(float x, float y, float r, float v, float low, float high, bool fire) { // red when it needs topping up, and when there is too much
     circle(x, y + 1.5f, r + 3, RGBA(0, 90)); circle(x, y, r + 2.5f, RGB(0x8A6026)); circle(x, y, r + 1.2f, RGB(BRASS)); circle(x, y, r - 1, RGB(CREAM)); v = v < 0 ? 0 : v > 1 ? 1 : v;
     #define GA(q) (3.92699f - 4.71239f * (q))
-    for (int i = 0; i < 14; i++) { float a = GA(i / 14.f), b = GA((i + 1) / 14.f), q = r - 3.5f; line(x + cosf(a) * q, y - sinf(a) * q, x + cosf(b) * q, y - sinf(b) * q, r > 15 ? 3.5f : 2.5f, i / 14.f < low ? RGB(RED) : fire ? RGB(0xE8963A) : RGB(0x3A8FBF)); }
+    for (int i = 0; i < 14; i++) { float a = GA(i / 14.f), b = GA((i + 1) / 14.f), q = r - 3.5f; line(x + cosf(a) * q, y - sinf(a) * q, x + cosf(b) * q, y - sinf(b) * q, r > 15 ? 3.5f : 2.5f, i / 14.f < low || (i + .5f) / 14 > high ? RGB(RED) : fire ? RGB(0xE8963A) : RGB(0x3A8FBF)); }
     if (r > 15) { float iy = y + r * .5f; if (fire) { circle(x, iy + 1, 4, RGB(RED)); tri2(x - 4, iy, x + 4, iy, x + 1, iy - 8, RGB(RED)); circle(x, iy + 2, 2, RGB(0xF2C230)); } else { circle(x, iy + 1, 4, RGB(0x2F7FA0)); tri2(x - 3.8f, iy, x + 3.8f, iy, x, iy - 7, RGB(0x2F7FA0)); } }
     float a = GA(v), c = cosf(a), q = -sinf(a), n = r - 5, t = r > 15 ? 2.2f : 1.5f; tri2(x + c * n, y + q * n, x - q * t, y + c * t, x + q * t, y - c * t, RGB(INK)); circle(x, y, fminf(2.8f, r * .17f), RGB(INK));
 }
@@ -347,7 +347,7 @@ typedef struct { bool tap, hold, fill; } Feed;
 // One supply: the tender, the gauge it feeds, and the button that moves some across.
 static Feed supply(int x, int y, int w, int h, bool coal, float have, float level, float low, bool canFill, bool filling) {
     Feed r = {0}; bool wide = h < 50, fill = canFill && have < .985f; int tw = wide ? 28 : 40, th = wide ? h - 8 : h - 36, bx = wide ? x + tw + 7 : x + 4, by = wide ? y + 3 : y + h - 27, bw = wide ? w - tw - 40 : w - 8, bh = wide ? h - 9 : 21; float gr = wide ? fminf(11, h / 2.f - 5) : fminf(18, (h - 38) / 2.f), gx = x + w - gr - 6, gy = wide ? y + h / 2.f - 1 : y + 5 + gr;
-    tender_tank(x + 4, y + 4, tw, th, have, coal, fill, filling); level_gauge(gx, gy, gr, level, low, coal);
+    tender_tank(x + 4, y + 4, tw, th, have, coal, fill, filling); level_gauge(gx, gy, gr, level, low, coal ? FIRE_HIGH : WATER_HIGH, coal);
     if (!wide) { float ax = x + tw + 6, ex = gx - gr - 5, ay = gy; tri2(ex, ay, ex - 5, ay - 4, ex - 5, ay + 4, RGB(BRASS)); if (ex - 5 > ax) rect(ax, ay - 1, ex - 5 - ax, 2, RGB(BRASS)); }
     bool ready = have > .001f, need = level < low && ready; u32 col = coal ? 0x7A4A32 : 0x2F7FA0; if (need && (frame_no / 20) % 2) rrect(bx - 2, by - 2, bw + 4, bh + 6, 7, RGB(0xFFD27A));
     r.tap = button(bx, by, bw, bh, wide ? (coal ? "Coal" : "Water") : coal ? "Coal  (Y)" : "Water  (X)", RGB(col), ready); r.hold = pressing(bx, by, bw, bh);
@@ -362,10 +362,10 @@ static bool whistle_cord(int x, int y, int w, int h) { // pull it down and hold
     text(SMALL, x + w / 2, y + h - 14, CENTER, RGB(PAPER), "Whistle"); return on;
 }
 static bool steam_valve(int x, int y, int w, int h) { // press and hold to let steam off. The ring round it is the pressure
-    bool p = pressing(x, y, w, h), high = d.pressure > P_HIGH; float cx = x + w / 2.f, cy = y + 21, r = 18; circle(cx, cy + 1.5f, r + 2, RGBA(0, 90)); circle(cx, cy, r + 2, high && (frame_no / 12) % 2 ? RGB(0xFFD27A) : RGB(0x8A6026)); circle(cx, cy, r + .5f, RGB(STEEL));
+    bool p = pressing(x, y, w, h), high = d.pressure > P_HIGH || d.flooded; float cx = x + w / 2.f, cy = y + 21, r = 18; circle(cx, cy + 1.5f, r + 2, RGBA(0, 90)); circle(cx, cy, r + 2, high && (frame_no / 12) % 2 ? RGB(0xFFD27A) : RGB(0x8A6026)); circle(cx, cy, r + .5f, RGB(STEEL));
     for (int i = 0; i < 18; i++) { float a = 3.92699f - 4.71239f * i / 18, b = 3.92699f - 4.71239f * (i + 1) / 18, v = i / 18.f; bool on = v < d.pressure / P_MAX, red = v >= P_HIGH / P_MAX - .02f; line(cx + cosf(a) * 15, cy - sinf(a) * 15, cx + cosf(b) * 15, cy - sinf(b) * 15, 4, on ? red ? RGB(RED) : RGB(0x7CC07E) : red ? RGB(0x6A2A24) : RGB(0x35464C)); }
     circle(cx, cy + (p ? 0 : 1.5f), 11, RGB(0x7A241A)); circle(cx, cy - (p ? 0 : 1), 11, RGB(RED)); circle(cx - 3, cy - 4 - (p ? 0 : 1), 3, RGBA(WHITE, 110));
-    text(SMALL, cx, y + h - 14, CENTER, RGB(PAPER), "Steam"); return p;
+    text(SMALL, cx, y + h - 14, CENTER, d.flooded ? RGB(0xFFD27A) : RGB(PAPER), d.flooded ? "Drain" : "Steam"); return p;
 }
 static void points_lever(int x, int y, int i) { // a yard points lever: upright for straight on, over for the turn
     static float lean[2]; bool on = d.points[i]; lean[i] += ((on ? 1 : 0) - lean[i]) * .3f; plate(x, y, 44, 54); rrect(x + 12, y + 28, 20, 6, 3, RGB(0x0A181D));
@@ -530,13 +530,13 @@ static void bottom_drive(float dt) {
     if (gear != d.reverser) { if (still) { d.reverser = gear; snd_play(S_CLANK, .4f, 1.5f); } else if (d.msgT <= 0) { snprintf(d.msg, sizeof d.msg, "Stop before moving the reverser"); d.msgT = 3; } }
     // Fire and water: a gauge each, and the button that tops it up.
     int bx = 178, bw = 98, n = d.shunt ? 4 : 2, bh = h / n; bool can = drive_can_fill(&d); plate(bx, y, bw, bh * 2 - (d.shunt ? 2 : 0));
-    Feed c = supply(bx, y, bw, bh, true, d.coal / d.coalMax, d.fire, .35f, can, d.fillCoal), wa = supply(bx, y + bh - 1, bw, bh, false, d.tank / d.tankMax, d.water, .25f, can, d.fillWater);
+    Feed c = supply(bx, y, bw, bh, true, d.coal / d.coalMax, fmaxf(d.fire, d.choke > .1f ? .9f + .1f * d.choke : 0), .35f, can, d.fillCoal), wa = supply(bx, y + bh - 1, bw, bh, false, d.tank / d.tankMax, d.water, .25f, can, d.fillWater);
     if (c.fill) { d.fillCoal = !d.fillCoal; snd_play(S_CLANK, .5f, 1.2f); } if (wa.fill) { d.fillWater = !d.fillWater; snd_play(S_CLANK, .5f, 1.5f); }
     if ((c.tap || kDown & KEY_Y) && drive_shovel(&d)) snd_play(S_COAL, .7f, 1);
     d.injector = wa.hold || kHeld & KEY_X; static float pour; if (d.fillCoal && T - pour > .45f) { pour = T; snd_play(S_COAL, .5f, .8f); }
     if (opt.fireman) { if (d.fire < .65f && d.coal >= 1) drive_shovel(&d); if (d.water < .5f && d.tank > 0) d.injector = true; if (can) { d.fillCoal |= d.coal < d.coalMax * .98f; d.fillWater |= d.tank < d.tankMax * .98f; } } // the helper keeps steam up and the tender full
     d.whistle = whistle_cord(278, y, 40, 108); snd_whistle(d.whistle);
-    d.vent = steam_valve(278, y + 112, 40, 58) || kHeld & KEY_VENT; if (opt.fireman && d.pressure > P_HIGH + 4) d.vent = true; static float hiss; if (d.plume > .3f && T - hiss > .11f) { hiss = T; snd_play(S_CHUFF, .35f * d.plume, 2.4f); }
+    d.vent = steam_valve(278, y + 112, 40, 58) || kHeld & KEY_VENT; if (opt.fireman && (d.pressure > P_HIGH + 4 || d.flooded)) d.vent = true; static float hiss; if (d.plume > .3f && T - hiss > .11f) { hiss = T; snd_play(S_CHUFF, .35f * d.plume, 2.4f); }
     if (d.shunt) {
         int ky = y + 1 + bh * 2; if (button(bx, ky, 30, bh - 6, "-", RGB(INK), d.keep > 0)) d.keep--;
         if (button(bx + 68, ky, 30, bh - 6, "+", RGB(INK), d.keep < d.coupled)) d.keep++;
@@ -661,7 +661,7 @@ static const char *const HELP[5][2] = {
     {"Welcome aboard!", "The Merrow Island Railway is yours to manage. Run the lines, look after the track, and send me a good report every Friday.\n\nDame Odette Plume, Director"},
     {"First Rate Engines", "Engines grow less useful as they work. Each engine has its own job. Drive it and score 70 or more: it becomes a First Rate Engine and works at a full 100%. First Rate Engines and finished jobs bring new engines and lines."},
     {"Running the lines", "Give each engine a line and the work that suits it. Clean and oil them in the roundhouse: a neglected engine smokes. In snow fit a plough, in fog a lamp, and brushes for fallen leaves."},
-    {"In the cab", "Open the regulator to go, use the brake to stop. Coal and water come from the tender: fill it at stations. If steam builds too high, let some off. Pull the cord to whistle. Hold L or R to look out, or both to look back."},
+    {"In the cab", "Open the regulator to go, use the brake to stop. Coal and water come from the tender: fill it at stations. Keep every needle out of the red: too much is as bad as too little. Pull the cord to whistle. Hold L or R to look out, or both to look back."},
     {"Driving well", "Obey the round speed signs and stop at red signals. Whistle at yellow W boards, before each crossing. Stop level with the chequered marker. Be gentle!"},
 };
 static void intro(void) {

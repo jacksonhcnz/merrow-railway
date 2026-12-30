@@ -7,7 +7,7 @@ static float cl(float v, float a, float b) { return v < a ? a : v > b ? b : v; }
 static void say(Drive *d, const char *a, const char *b) { snprintf(d->msg, sizeof d->msg, "%s%s", a, b); d->msgT = 4; }
 static void fault(Drive *d, Fault f, float pts, const char *why) { d->fault[f] += pts; if (why) say(d, why, ""); }
 const char *fault_name(int f) {
-    static const char *const n[N_FAULTS] = {"Too fast for the signs", "Passed a red signal", "Station stops", "Rough handling", "Running late", "Bumped wagons", "Forgot to whistle", "Ran out of water", "Stuck in the snow", "Too much steam"};
+    static const char *const n[N_FAULTS] = {"Too fast for the signs", "Passed a red signal", "Station stops", "Rough handling", "Running late", "Bumped wagons", "Forgot to whistle", "Ran out of water", "Stuck in the snow", "Too much steam", "Too much coal", "Too much water"};
     return n[f];
 }
 Samp drive_at(const Drive *d, float s) {
@@ -156,8 +156,12 @@ void drive_start(Drive *d, const Game *g, int qi, int e) {
 bool drive_shovel(Drive *d) {
     if (d->shovel > 0) return false;
     if (d->coal < 1) { if (d->msgT <= 0) say(d, "No coal left! Fill up at a station", ""); return false; }
-    if (d->fire > .93f) { if (d->msgT <= 0) say(d, "The fire is full. Save your coal", ""); return false; }
-    d->coal--; d->fire = cl(d->fire + 0.14f, 0, 1); d->shovel = 0.55f; return true;
+    float over = d->fire + .14f - 1; d->coal--; d->fire = cl(d->fire + 0.14f, 0, 1); d->shovel = 0.55f;
+    if (over > 0) { // no air can get through a heap of coal: a warning first, then the fire is smothered
+        d->choke = cl(d->choke + over / .14f * .5f, 0, 1);
+        if (d->choke >= .4f && !d->choked) { d->choked = true; fault(d, F_COAL, 2, "Too much coal! The fire is choking"); } else if (!d->choked) say(d, "That's plenty of coal!", "");
+    }
+    return true;
 }
 bool drive_can_fill(const Drive *d) {
     if (fabsf(d->v) > .1f || d->state == D_DONE || (d->rescue && d->stage == R_LIFT)) return false;
@@ -168,6 +172,7 @@ bool drive_can_fill(const Drive *d) {
 static void step_supplies(Drive *d, float dt, float use) {
     float in = d->injector ? dt * .045f : 0; if (in > 1 - d->water) in = 1 - d->water; if (in > d->tank) in = d->tank;
     if (d->injector && d->tank <= 0 && d->msgT <= 0) say(d, "No water left! Fill up at a station", "");
+    if (in > 0 && d->water < WATER_HIGH && d->water + in >= WATER_HIGH) say(d, "That's plenty of water!", "");
     d->tank -= in; d->water = cl(d->water - dt * use * .014f + in, 0, 1); d->pressure -= in * 48;
     if ((d->fillCoal || d->fillWater) && !drive_can_fill(d)) d->fillCoal = d->fillWater = false;
     if (d->fillCoal && (d->coal += d->coalMax * dt / 8) >= d->coalMax) { d->coal = d->coalMax; d->fillCoal = false; }
@@ -183,7 +188,7 @@ static void step_supplies(Drive *d, float dt, float use) {
 static void finish(Drive *d) {
     float t = 0;
     float late = d->time - d->par; if (late > 0) d->fault[F_LATE] += cl(late * 0.1f, 0, 15);
-    static const float cap[N_FAULTS] = {40, 60, 60, 35, 30, 40, 16, 40, 40, 6};
+    static const float cap[N_FAULTS] = {40, 60, 60, 35, 30, 40, 16, 40, 40, 6, 6, 6};
     for (int i = 0; i < N_FAULTS; i++) { d->fault[i] = cl(d->fault[i], 0, cap[i]); t += d->fault[i]; }
     d->score = (int)cl(100 - t + 0.5f, 0, 100); d->state = D_DONE;
 }
@@ -352,17 +357,19 @@ void drive_step(Drive *d, float dt) {
     // Boiler
     float sp = fabsf(d->v), use = d->regulator * (0.25f + sp * 0.06f) * (d->reverser ? 1 : 0);
     d->fire = cl(d->fire - dt * (0.006f + 0.007f * use), 0, 1);
-    float rise = d->fire * 5.0f - use * 4.2f - 0.9f; if (rise > 0 && d->pressure > 190) rise *= .35f; // the last of it builds slowly
+    d->choke = cl(d->choke - dt * (.03f + .03f * use), 0, 1); if (d->choke < .1f) d->choked = false; // it burns through in the end
+    if (d->water >= .98f && !d->flooded) { d->flooded = true; fault(d, F_FLOOD, 2, "Too much water! Hold Steam to drain"); } else if (d->water < .9f) d->flooded = false;
+    float rise = d->fire * (1 - .85f * d->choke) * 5.0f - use * 4.2f - 0.9f; if (rise > 0 && d->pressure > 190) rise *= .35f; // the last of it builds slowly
     d->pressure += dt * rise;
     if (d->pressure > P_HIGH && !d->hot) { d->hot = true; say(d, "Lots of steam! Let some off", ""); } else if (d->pressure < P_HIGH - 12) d->hot = false;
-    if (d->vent && d->pressure > 60) { d->pressure -= dt * 26; d->water = cl(d->water - dt * .008f, 0, 1); d->plume = cl(d->plume + dt * 5, 0, 1); d->burst = false; } else d->plume = cl(d->plume - dt * .7f, 0, 1);
+    if (d->vent && (d->pressure > 60 || d->flooded)) { d->pressure -= dt * (d->flooded ? 8 : 26); d->water = cl(d->water - dt * (d->flooded ? .035f : .008f), 0, 1); d->plume = cl(d->plume + dt * 5, 0, 1); d->burst = false; } else d->plume = cl(d->plume - dt * .7f, 0, 1);
     if (d->pressure >= P_MAX) { d->pressure = 150; d->water = cl(d->water - .12f, .05f, 1); d->plume = 1; d->burst = true; fault(d, F_STEAM, 2, "Whoosh! The safety valve lifted"); }
     d->pressure = cl(d->pressure, 20, P_MAX);
     step_supplies(d, dt, use);
     if (d->water <= 0) { d->fire = 0; if (!d->fault[F_WATER]) fault(d, F_WATER, 25, "The boiler is thirsty! Add water"); }
     // Motion
     float mass = E->mass + d->loadMass + d->coupled * 14.0f;
-    float te = E->te * (0.65f + 0.35f * cl(d->useful / FIRST_RATE, 0, 1)) * cl(d->pressure / 170.0f, 0, 1.1f);
+    float te = E->te * (0.65f + 0.35f * cl(d->useful / FIRST_RATE, 0, 1)) * cl(d->pressure / 170.0f, 0, 1.1f) * (d->flooded ? .5f : 1);
     float vmax = E->mph / MPH, fade = sp < vmax * 0.35f ? 1 : cl((vmax * 1.15f - sp) / (vmax * 0.8f), 0, 1);
     if (d->shunt) te *= 0.4f;
     if (d->rescue && te > .8f * mass) te = .8f * mass; // no jack-rabbit starts with a light engine
