@@ -94,6 +94,7 @@ On the island: L / R change tab, X changes speed, START saves and returns to the
 ## Build
 `./build.sh` uses devkitPro's Docker image. With devkitARM installed, run `make`.
 `./build-web.sh` makes the browser version in `build/web` (serve that folder over HTTP).
+`./make-docs.sh`, run after both builds, copies the browser version and the 3DS file into `docs` for GitHub Pages.
 Browser saves and 3DS saves are not interchangeable.
 `./test.sh` runs the rules, driving and scene tests on your computer (needs only gcc).
 `python3 tools/gen_assets.py` redraws the art and tune, and `python3 tools/make_detail.py` the surfaces for the

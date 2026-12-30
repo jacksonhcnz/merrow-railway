@@ -1,5 +1,6 @@
 build/
 *.3dsx
+!docs/*.3dsx
 *.elf
 *.smdh
 romfs/gfx/
